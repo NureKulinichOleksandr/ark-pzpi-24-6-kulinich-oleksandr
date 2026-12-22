@@ -1,0 +1,19 @@
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/sensordesk}
+    username: ${DB_USERNAME:sensordesk}
+    password: ${DB_PASSWORD:sensordesk}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    locations: classpath:db/migration
+
+sensordesk:
+  jwt:
+    secret: ${JWT_SECRET:glJrU12Vb1Y2HbezOnMzrS79puHmBS66c+0GX2dndExgSZRDEWkXnRinXp2GlI//oEFDBUMXLGoawMSv5FPY4w==}
+    access-token-ttl-minutes: 15
+    refresh-token-ttl-days: 30
+  telemetry:
+    max-batch-size: 500
