@@ -13,12 +13,12 @@ package org.chivqsss;
 //        return result;
 //    }
 //}
-
-// System.out.println("Errors: " + stats.getErrorCount());
+//// використання
+//System.out.println("Errors: " + stats.getErrorCount());
 //
-// if (stats.getErrorCount() > 10) { //тут уже завжди 0
-//     System.out.println("Too many errors");
-// }
+//if (stats.getErrorCount() > 10) { //тут уже завжди 0
+//    System.out.println("Too many errors");
+//}
 
 public class ServerStats {
     private int errorCount;
@@ -35,11 +35,11 @@ public class ServerStats {
         errorCount = 0;
     }
 }
+// використання
+ System.out.println("Errors: " + stats.getErrorCount());
 
-// System.out.println("Errors: " + stats.getErrorCount());
-//
-// if (stats.getErrorCount() > 10) {
-//     System.out.println("Too many errors");
-// }
-//
-// stats.resetErrorCount();
+ if (stats.getErrorCount() > 10) {
+     System.out.println("Too many errors");
+ }
+
+ stats.resetErrorCount();

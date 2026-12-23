@@ -4,26 +4,28 @@ import java.util.Collections;
 import java.util.Map;
 import java.util.concurrent.ConcurrentSkipListMap;
 
-//public class MemTable {
-//    private final Map<String, byte[]> data = new ConcurrentSkipListMap<>();
-//    private long sizeInBytes;
-//
-//    public Map<String, byte[]> getData() {
-//        return data;
-//    }
-//
-//    public long getSizeInBytes() {
-//        return sizeInBytes;
-//    }
-//
-//    public void setSizeInBytes(long sizeInBytes) {
-//        this.sizeInBytes = sizeInBytes;
-//    }
-//}
-// memTable.getData().put("name", value);
-// memTable.setSizeInBytes(memTable.getSizeInBytes() + value.length);
-//
-// memTable.getData().clear(); // лічильник залишився старим
+public class MemTable {
+    private final Map<String, byte[]> data = new ConcurrentSkipListMap<>();
+    private long sizeInBytes;
+
+    public Map<String, byte[]> getData() {
+        return data;
+    }
+
+    public long getSizeInBytes() {
+        return sizeInBytes;
+    }
+
+    public void setSizeInBytes(long sizeInBytes) {
+        this.sizeInBytes = sizeInBytes;
+    }
+}
+ memTable.getData().put("name", value);
+ memTable.setSizeInBytes(memTable.getSizeInBytes() + value.length);
+
+ memTable.getData().clear(); // лічильник залишився старим
+
+
 public class MemTable {
     private final Map<String, byte[]> data = new ConcurrentSkipListMap<>();
     private long sizeInBytes;
@@ -51,5 +53,5 @@ public class MemTable {
         return sizeInBytes;
     }
 }
-//memTable.put("name", value);
-//memTable.getData().clear(); // UnsupportedOperationException
+memTable.put("name", value);
+memTable.getData().clear(); // UnsupportedOperationException
