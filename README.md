@@ -6,7 +6,7 @@
 
 Java
 
-Тема доповіді 2
+Replace Method with Method Object, Encapsulate Collection, Separate Query from Modifier
 
 Програмна система для моніторингу та обслуговування сенсорних постів «SensorDesk»
 
