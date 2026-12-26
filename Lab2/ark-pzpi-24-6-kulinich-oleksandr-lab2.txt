@@ -1,1 +1,1273 @@
-text here
+Харківський національний університет радіоелектроніки
+Факультет комп’ютерних наук
+Кафедра програмної інженерії
+ЗВІТ
+до лабораторної роботи № 2
+з дисципліни «Аналіз та рефакторинґ коду»
+на тему: «РОЗРОБКА БАЗИ ДАНИХ ДЛЯ СЕРВЕРНОЇ ЧАСТИНИ ПРОГРАМНОЇ СИСТЕМИ ТА ПРИКЛАДНОГО ПРОГРАМНОГО ІНТЕРФЕЙСУ»
+Програмна система для моніторингу та обслуговування сенсорних постів «SensorDesk»
+Виконав
+ст. гр. ПЗПІ-24-6
+Кулініч Олександр Олександрович
+Перевірив
+ст. викладач катедри ПІ
+Дашенков Д.С.
+Харків 2026
+ІСТОРІЯ ЗМІН
+
+№	Дата	Версія звіту	Опис змін та виправлень
+0	23.12.2026	1.0	Перша версія документа 
+
+ЗМІСТ
+1. МЕТА ТА ЗАВДАННЯ РОБОТИ	4
+2. ОПИС ІНЖЕНЕРНИХ РІШЕНЬ	5
+2.1. Будова програмної системи	5
+2.2. Технології та програмні засоби	5
+2.3. Проєктування бази даних	6
+2.4. Рівень доступу до даних (ORM)	7
+2.5. Прикладний програмний інтерфейс (API)	7
+2.6. Ідемпотентність приймання даних від пристроїв	8
+2.7. Життєвий цикл заявки	8
+2.8. Захист персональних даних	8
+3. UML-ДІАГРАМА ПРЕЦЕДЕНТІВ СЕРВЕРНОЇ ЧАСТИНИ	10
+4. ER-ДІАГРАМА ДАНИХ	11
+5. ДІАГРАМА СТРУКТУРИ БАЗИ ДАНИХ	12
+6. СПЕЦИФІКАЦІЯ API	14
+6.1. Перелік ендпоінтів	14
+6.2. Коди відповідей і помилки	17
+6.3. Приклади запитів	17
+7. ПРОГРАМНА РЕАЛІЗАЦІЯ ТА ПЕРЕВІРКА РОБОТИ	19
+7.1. Структура проєкту	19
+7.2. Автоматизоване тестування	19
+7.3. Функціональне тестування	20
+8. ВИСНОВКИ	22
+ПЕРЕЛІК ДЖЕРЕЛ	23
+ДОДАТОК А. ВІДЕОЗАПИС ФУНКЦІОНАЛЬНОГО ТЕСТУВАННЯ	24
+ДОДАТОК Б. ФРАГМЕНТИ ПРОГРАМНОГО КОДУ: ВЗАЄМОДІЯ СЕРВЕРНОЇ ЧАСТИНИ З БАЗОЮ ДАНИХ	25
+ДОДАТОК В. ФРАГМЕНТИ ПРОГРАМНОГО КОДУ: ВЗАЄМОДІЯ СЕРВЕРНОЇ ЧАСТИНИ З КЛІЄНТАМИ	31
+1. МЕТА ТА ЗАВДАННЯ РОБОТИ
+
+	Мета роботи – розробити базу даних серверної частини програмної системи SensorDesk та прикладний програмний інтерфейс (API) для взаємодії серверної частини з клієнтами.
+
+	Завдання:
+        1. Розробити будову програмної системи.
+        2. Створити UML-діаграму прецедентів для серверної частини системи.
+        3. Створити ER-діаграму даних.
+        4. Розробити базу даних програмної системи.
+        5. Створити діаграму структури БД.
+        6. Розробити функції роботи з БД (ORM).
+        7. Розробити API (REST) для взаємодії серверної частини з клієнтами.
+        8. Створити специфікацію розробленого API.
+        9. Створити програмну реалізацію розробленого API та функцій роботи з БД.
+        10. Перевірити роботу створеного програмного коду серверної частини системи.
+2. ОПИС ІНЖЕНЕРНИХ РІШЕНЬ
+2.1. Будова програмної системи
+
+	Система SensorDesk складається з таких компонентів:
+        ◦ Серверна частина (Back-end) – застосунок на Java, на фреймворці Spring Boot, що надає REST API, зберігає дані в PostgreSQL та обробляє телеметрію й самотести від пристроїв;
+        ◦ База даних – PostgreSQL 16, схема мігрується інструментом Flyway;
+        ◦ Веб-клієнт – React/TypeScript (наступний семестр), взаємодіє через REST API;
+        ◦ Мобільний клієнт техніка – Android/Kotlin (наступний семестр), взаємодіє через REST API;
+        ◦ IoT-клієнт (сенсорний пост) – ESP32/C++, надсилає телеметрію та самотести через HTTPS з автентифікацією за ключем пристрою.
+
+	У межах цієї роботи реалізовано серверну частину та базу даних. Клієнти інтегруються через єдиний REST API.
+2.2. Технології та програмні засоби
+
+	Таблиця 1. Технології та програмні засоби
+Компонент	Технологія
+Мова та платформа	Java 21, Spring Boot 3.5
+Веб-рівень	Spring Web MVC (REST)
+Безпека	Spring Security, JWT (jjwt 0.12), BCrypt
+Доступ до даних	Spring Data JPA (Hibernate 6)
+База даних	PostgreSQL 16
+Міграції схеми	Flyway
+Специфікація API	springdoc-openapi 2.8 (OpenAPI 3, Swagger UI)
+Валідація	Jakarta Bean Validation
+Тестування	JUnit 5, Spring Boot Test, MockMvc, Testcontainers
+Збірка	Gradle 9
+Контейнеризація БД	Docker Compose
+
+2.3. Проєктування бази даних
+
+	Схема бази даних складається з 15 таблиць (див. розділ 5). Ключові інженерні рішення:
+        ◦ Багатоорендність. Кожна сутність містить стовпець tenant_id із зовнішнім ключем на таблицю tenants. Усі запити в сервісах фільтруються за ідентифікатором замовника з JWT-токена, що гарантує ізоляцію даних різних замовників в одній інсталяції;
+        ◦ Ідентифікатори. Первинні ключі – UUID(генеруються на рівні застосунку, а не бд, це зручніше). Для журналів і вимірювань із великою кількістю інформації використано тип BIGINT;
+        ◦ Час. Усі часові мітки зберігаються в UTC TIMESTAMPTZ; перетворення в часовий пояс користувача виконується на клієнті;
+        ◦ Перелічувані типи. Ролі, стани, пріоритети тощо зберігаються як VARCHAR з обмеженнями CHECK, які відповідають Java-enum;
+        ◦ Цілісність. Зовнішні ключі, обмеження CHECK, унікальні індекси (email користувача, серійний номер поста в межах замовника, пара пост+дата для агрегатів);
+        ◦ Дедуплікація заявок. Доданий частковий унікальний індекс uq_tickets_open_post_type який гарантує лише одну відкриту заявку певного типу на 1 пост, для забезпечення уникнення спаму подіями на рівні БД;
+        ◦ Ідемпотентність телеметрії. Первинний ключ пакета telemetry_batches.id генерує пристрій (batchId), повторне надсилання не створює дублікатів, аналогічно для self_tests.id (testId);
+        ◦ Індекси. Запити черги заявок, телеметрії за період, візитів техніка та аудиту підтримані індексами.
+
+2.4. Рівень доступу до даних (ORM)
+
+	Використано Spring Data JPA. Кожній таблиці відповідає JPA-сутність у /domain, кожному типу запиту – метод репозиторію в пакеті /repository.
+	Прийнято рішення використовувати плоскі UUID-ключі замість об'єктних асоціацій для більшості зовнішніх ключів. Це спрощує фільтрацію за замовником (findByIdAndTenantId), уникає проблеми лінивого завантаження, та робить запити явними. Асоціації Один до багатьох або багато до одного застосовано лише там, де сутності будуть завжди завантажуються разом: перевірки самотесту (SelfTest -> SelfTestCheck) з каскадним збереженням.
+
+2.5. Прикладний програмний інтерфейс (API)
+
+	API побудовано за стилем REST, базовий шлях /api/v1. Рішення:
+        ◦ Автентифікація для користувачів – JWT (Bearer). Ендпоінти login і refresh видають пару токенів (access 30 хв, refresh 7 днів). Фільтр JwtAuthFilter перевіряє підпис і додає користувача до контексту безпеки.
+        ◦ Автентифікація для пристроїв – ключ поста в заголовку X-Device-Key. Фільтр DeviceAuthFilter порівнює SHA-256 хеш ключа з posts.device_key_hash. Пристрій отримує роль DEVICE.
+        ◦ Профілі користувачів за ролями – ADMIN, DISPATCHER, TECHNICIAN, CUSTOMER. Обмеження задано в SecurityConfig та анотаціями @PreAuthorize. Технік керує лише власними візитами; замовник має доступ лише до перегляду.
+        ◦ Ізоляція замовників – сервіси отримують tenantId із поточного суб'єкта і фільтрують усі запити.
+        ◦ Валідація – Jakarta Bean Validation на records; помилки повертаються з кодом VALIDATION і переліком полів.
+        ◦ Локалізація – українська (типова) та англійська мови повідомлень; мова визначається заголовком Accept-Language.
+        ◦ Специфікація – OpenAPI 3 генерується автоматично через springdoc, доступна в Swagger UI.
+
+2.6. Ідемпотентність приймання даних від пристроїв
+
+	Пост надсилає телеметрію пакетами з унікальним batchId. Алгоритм приймання (TelemetryService.ingest):
+        1. Якщо пакет із таким batchId уже існує – повернути наявний результат із ознакою duplicate=true (HTTP 200), не дублюючи вимірювання.
+        2. Інакше перевірити розмір пакета та діапазони вимірювань (температура, напруга, RSSI).
+        3. Зберегти пакет і вимірювання, оновити last_seen_at поста, записати подію аудиту (HTTP 201).
+	Конкурентне надсилання того самого пакета обробляється через перехоплення DataIntegrityViolationException – другий запит також повертає наявний пакет. Самотести приймаються аналогічно за testId; загальний вердикт обчислюється на сервері: FAIL за провалу критичної перевірки, інакше WARN за наявності будь-якого WARN/FAIL, інакше PASS.
+
+2.7. Життєвий цикл заявки
+
+	Стани заявки: NEW -> ASSIGNED -> SCHEDULED -> IN_PROGRESS -> AWAITING_VERIFICATION -> DONE (або CANCELLED). Невдала перевірка повертає заявку в IN_PROGRESS. Допустимі переходи обмежені таблицею переходів у TicketService; недопустимий перехід повертає HTTP 409.
+	Призначення техніка (assign) перевіряє роль TECHNICIAN і забороняє призначення двох виконавців одній заявці. У цій роботі перехід до DONE дозволено зі стану AWAITING_VERIFICATION.
+
+2.8. Захист персональних даних
+        ◦ Паролі та ключі пристроїв зберігаються лише як хеші;
+        ◦ Мінімізація даних користувача: ПІБ, email, роль, налаштування локалізації.
+        ◦ Право на видалення реалізовано як анонімізація (DELETE /api/v1/users/{id}): персональні дані замінюються, запис і журнал аудиту зберігаються.
+        ◦ Згода на обробку фіксується полем consent_at.
+        ◦ Відповіді API не містять чутливих даних, паролів, хешів паролів, пошт користувачів, тощо.
+
+
+3. UML-ДІАГРАМА ПРЕЦЕДЕНТІВ СЕРВЕРНОЇ ЧАСТИНИ
+
+	Діаграма прецедентів (рисунок 1) відображає акторів (адміністратор, диспетчер, технік, замовник, IoT-пост) та їхні взаємодії з серверною частиною.
+
+
+Рисунок 1 – UML-діаграма прецедентів серверної частини
+
+	Адміністратор успадковує права диспетчера та додатково керує користувачами. Замовник має доступ лише до перегляду. IoT-пост автентифікується ключем пристрою й надсилає телеметрію та самотести.
+
+
+4. ER-ДІАГРАМА ДАНИХ
+
+	ER-діаграма (рисунок 2) показує сутності предметної області та зв'язки між ними з кардинальностями.
+
+
+Рисунок 2 – ER-діаграма даних
+
+	Центральні сутності: замовник, об'єкт, сенсорний пост, заявка, візит. Пост породжує телеметрію, самотести та заявки; заявка обслуговується візитами техніка.
+
+
+5. ДІАГРАМА СТРУКТУРИ БАЗИ ДАНИХ
+
+	Діаграма структури БД (рисунок 3) відображає фізичну схему: 15 таблиць, стовпці, типи, первинні (PK) і зовнішні (FK) ключі.
+
+
+Рисунок 3 – Діаграма структури бази даних
+
+	Таблиця 2. Призначення таблиць
+Таблиця	Призначення
+tenants	Замовники (орендарі) системи
+users	Користувачі, ролі, налаштування локалізації
+sites	Об'єкти замовника
+threshold_profiles	Профілі порогів температури, напруги, часу
+posts	Сенсорні пости, ключі пристроїв
+instructions	Інструкції з обслуговування постів
+service_windows	Сервісні вікна об'єктів
+tickets	Заявки на обслуговування
+visits	Візити техніків
+self_tests	Результати самотестів постів
+self_test_checks	Окремі перевірки самотесту
+telemetry_batches	Пакети телеметрії (ідемпотентність)
+telemetry_measurements	Сирі вимірювання телеметрії
+daily_aggregates	Добові агрегати телеметрії
+audit_log	Журнал аудиту дій
+
+
+
+6. СПЕЦИФІКАЦІЯ API
+	Базовий шлях: /api/v1. Формат даних: JSON. Час: ISO 8601 (UTC). Автентифікація користувачів: Authorization: Bearer <JWT>; пристроїв: X-Device-Key: <ключ>.
+
+6.1. Перелік ендпоінтів
+	Таблиця 3. Перелік ендпоінтів
+Метод	Шлях	Доступ	Призначення
+POST	/auth/login	усі	Вхід, отримання токенів
+POST	/auth/refresh	усі	Оновлення токенів
+GET	/auth/me	автентифіковані	Профіль поточного користувача
+GET	/sites	усі ролі	Перелік об'єктів
+GET	/sites/{id}	усі ролі	Об'єкт за ідентифікатором
+POST	/sites	ADMIN, DISPATCHER	Створити об'єкт
+PUT	/sites/{id}	ADMIN, DISPATCHER	Оновити об'єкт
+DELETE	/sites/{id}	ADMIN, DISPATCHER	Видалити об'єкт
+GET	/sites/{siteId}/service-windows	усі ролі	Сервісні вікна об'єкта
+POST	/sites/{siteId}/service-windows	ADMIN, DISPATCHER	Створити вікно
+PUT	/sites/{siteId}/service-windows/{windowId}	ADMIN, DISPATCHER	Оновити вікно
+DELETE	/sites/{siteId}/service-windows/{windowId}	ADMIN, DISPATCHER	Видалити вікно
+GET	/threshold-profiles	усі ролі	Профілі порогів
+GET	/threshold-profiles/{id}	усі ролі	Профіль порогів
+POST	/threshold-profiles	ADMIN, DISPATCHER	Створити профіль
+PUT	/threshold-profiles/{id}	ADMIN, DISPATCHER	Оновити профіль
+DELETE	/threshold-profiles/{id}	ADMIN, DISPATCHER	Видалити профіль
+GET	/posts	усі ролі	Перелік постів (фільтр siteId)
+GET	/posts/{id}	усі ролі	Пост за ідентифікатором
+POST	/posts	ADMIN, DISPATCHER	Створити пост
+PUT	/posts/{id}	ADMIN, DISPATCHER	Оновити пост
+DELETE	/posts/{id}	ADMIN, DISPATCHER	Видалити пост
+GET	/posts/{id}/instruction	усі ролі	Інструкція поста
+PUT	/posts/{id}/instruction	ADMIN, DISPATCHER	Оновити інструкцію
+GET	/posts/{id}/telemetry	усі ролі	Вимірювання за період (from, to)
+GET	/posts/{id}/self-tests	усі ролі	Самотести поста
+GET	/posts/{id}/aggregates	усі ролі	Добові агрегати (from, to)
+GET	/tickets	усі ролі	Черга заявок (фільтри status, priority, postId)
+GET	/tickets/{id}	усі ролі	Заявка
+POST	/tickets	ADMIN, DISPATCHER	Створити заявку
+PUT	/tickets/{id}	ADMIN, DISPATCHER	Оновити заявку
+POST	/tickets/{id}/assign	ADMIN, DISPATCHER	Призначити техніка
+POST	/tickets/{id}/status	ADMIN, DISPATCHER, TECHNICIAN	Змінити стан
+DELETE	/tickets/{id}	ADMIN, DISPATCHER	Видалити заявку
+GET	/visits	усі ролі	Візити (технік – лише власні)
+GET	/visits/{id}	усі ролі	Візит за ідентифікатором
+POST	/visits	ADMIN, DISPATCHER	Запланувати візит
+POST	/visits/{id}/start	ADMIN, DISPATCHER, TECHNICIAN	Почати візит
+POST	/visits/{id}/complete	ADMIN, DISPATCHER, TECHNICIAN	Завершити візит
+PUT	/visits/{id}	ADMIN, DISPATCHER	Оновити візит
+DELETE	/visits/{id}	ADMIN, DISPATCHER	Видалити візит
+POST	/telemetry/batches	DEVICE	Прийняти пакет телеметрії
+POST	/self-tests	DEVICE	Прийняти самотест
+GET	/self-tests/{id}	усі ролі	Самотест за ідентифікатором
+GET	/users	ADMIN	Користувачі замовника
+GET	/users/{id}	ADMIN	Користувач за ідентифікатором
+POST	/users	ADMIN	Створити користувача
+PUT	/users/{id}	ADMIN	Оновити користувача
+DELETE	/users/{id}	ADMIN	Анонімізувати користувача
+GET	/audit	ADMIN, DISPATCHER	Журнал аудиту
+
+
+
+6.2. Коди відповідей і помилки
+	Таблиця 4. Коди відповідей і помилки
+HTTP	Значення
+200	Успішний запит (або повторний ідемпотентний пакет)
+201	Ресурс створено
+204	Видалено / анонімізовано
+400	Некоректний запит
+401	Потрібна автентифікація / невірні облікові дані
+403	Недостатньо прав
+404	Ресурс не знайдено (або належить іншому замовнику)
+409	Конфлікт (недопустимий перехід, дублікат, подвійне призначення)
+422	Помилка валідації
+
+6.3. Приклади запитів
+	Вхід:
+
+	Приймання телеметрії (пристрій):
+
+	Повна машиночитна специфікація OpenAPI 3 наведена у файлі openapi.json (додаток до коду).
+7. ПРОГРАМНА РЕАЛІЗАЦІЯ ТА ПЕРЕВІРКА РОБОТИ
+7.1. Структура проєкту
+
+	Запуск: docker compose up -d (PostgreSQL), ./gradlew bootRun (застосунок на порту 8080). Тестові користувачі: admin@sensordesk.local, dispatcher@sensordesk.local, technician@sensordesk.local, customer@sensordesk.local, пароль Passw0rd!. Ключі пристроїв: sensordesk-demo-key-001/002/003.
+7.2. Автоматизоване тестування
+Інтеграційні тести виконуються на реальній PostgreSQL у контейнері (Testcontainers). Перед кожним тестом база скидається до демо-стану (Flyway clean + migrate), що гарантує ізольованість тестів. Усього 41 тест, усі успішні (./gradlew test).
+
+	Таблиця 5. Тести 
+Тестовий клас	К-сть	Що перевіряє
+AuthApiTest	6	Вхід, оновлення токенів, профіль, локалізація помилок
+SiteApiTest	5	CRUD об'єктів, ролі, ізоляція замовників, валідація
+PostApiTest	4	CRUD постів, версіонування інструкцій, захист ключа
+TicketApiTest	6	Життєвий цикл, переходи, дедуплікація, призначення
+VisitApiTest	5	Початок/завершення візиту, права техніка
+TelemetryApiTest	6	Ідемпотентність, автентифікація пристрою, валідація
+SelfTestApiTest	5	Обчислення вердикту, ідемпотентність
+UserApiTest	4	Адміністрування користувачів, анонімізація (GDPR)
+
+7.3. Функціональне тестування
+
+	Перевірку виконано через HTTP-запити (curl) до запущеного застосунку. (див. Таблицю 6)
+
+	Таблиця 6. Результати тестів 
+Сценарій	Очікувано	Фактично
+Вхід диспетчера	200, токени	200, access/refresh видано
+Перелік об'єктів	200, дані замовника	200, 1 об'єкт
+Новий пакет телеметрії	201, duplicate=false	201
+Повторний пакет (той самий batchId)	200, duplicate=true	200, без дублювання
+Невірний ключ пристрою	401	401
+Створення заявки	201, NEW	201
+Призначення техніка	200, ASSIGNED	200
+Недопустимий перехід NEW->DONE	409	409
+Самотест із критичним FAIL	вердикт FAIL	FAIL
+Журнал аудиту	200, записи дій	200, 5 записів
+Swagger UI	200	200
+Помилка входу (Accept-Language: en)	англомовне повідомлення	«Invalid email or password»
+
+	Хронологічний опис демонстрації наведено в додатку А.
+8. ВИСНОВКИ
+	У ході лабораторної роботи розроблено базу даних серверної частини системи SensorDesk (15 таблиць, PostgreSQL, міграції Flyway) та прикладний програмний інтерфейс REST (50 ендпоінтів). Реалізовано рівень доступу до даних на Spring Data JPA, автентифікацію користувачів (JWT) і пристроїв (ключ поста), розмежування доступу за ролями, багатоорендну ізоляцію даних, ідемпотентне приймання телеметрії та самотестів, життєвий цикл заявки, локалізацію повідомлень (українська/англійська) та захист персональних даних (BCrypt, анонімізація за GDPR). Створено UML-діаграму прецедентів, ER-діаграму та діаграму структури БД, специфікацію OpenAPI. Роботу перевірено 41 інтеграційним тестом (Testcontainers) і функціональним тестуванням через HTTP – усі сценарії успішні. Результат є основою для реалізації бізнес-логіки та адміністрування в лабораторній роботі №3.
+
+ПЕРЕЛІК ДЖЕРЕЛ
+        1. Spring Boot Reference Documentation. URL: https://docs.spring.io/spring-boot/index.html
+        2. Spring Data JPA Reference Documentation. URL: https://docs.spring.io/spring-data/jpa/reference/
+        3. Spring Security Reference. URL: https://docs.spring.io/spring-security/reference/
+        4. PostgreSQL 16 Documentation. URL: https://www.postgresql.org/docs/16/
+        5. Flyway Documentation. URL: https://documentation.red-gate.com/fd
+        6. OpenAPI Specification 3.1. URL: https://spec.openapis.org/oas/v3.1.0
+        7. Testcontainers for Java. URL: https://java.testcontainers.org/
+ДОДАТОК А. 
+ВІДЕОЗАПИС ФУНКЦІОНАЛЬНОГО ТЕСТУВАННЯ
+
+	Посилання: https://youtu.be/4738BhpijEw
+	Опис:
+    • 00:00 Вступ, архітектура та стек SensorDesk
+    • 01:05 Запуск PostgreSQL і застосунку (Docker Compose, Gradle bootRun)
+    • 02:05 Огляд бази даних: таблиці, демо-дані, міграції Flyway
+    • 04:22 Автентифікація: вхід, JWT, профіль (/auth/me)
+    • 05:11 Об'єкти: CRUD та ізоляція замовників
+    • 07:52 Пости та інструкція поста
+    • 09:11 Телеметрія: ідемпотентність за batchId
+    • 10:47 Самотест: обчислення вердикту
+    • 13:10 Життєвий цикл заявки: призначення та переходи станів
+    • 17:41 Локалізація повідомлень (uk/en)
+    • 18:25 Інтеграційні тести
+    • 18:54 Висновки
+ДОДАТОК Б. 
+ФРАГМЕНТИ ПРОГРАМНОГО КОДУ
+Б.1. Схема бази даних (міграція V1__schema.sql)
+  1 
+  2 CREATE TABLE tenants (
+  3     id          UUID PRIMARY KEY,
+  4     code        VARCHAR(50)  NOT NULL UNIQUE,
+  5     name        VARCHAR(200) NOT NULL,
+  6     created_at  TIMESTAMPTZ  NOT NULL DEFAULT now()
+  7 );
+  8 
+  9 CREATE TABLE users (
+ 10     id             UUID PRIMARY KEY,
+ 11     tenant_id      UUID         NOT NULL REFERENCES tenants (id),
+ 12     email          VARCHAR(255) NOT NULL UNIQUE,
+ 13     password_hash  VARCHAR(255) NOT NULL,
+ 14     full_name      VARCHAR(200) NOT NULL,
+ 15     role           VARCHAR(20)  NOT NULL,
+ 16     locale         VARCHAR(10)  NOT NULL DEFAULT 'uk',
+ 17     time_zone      VARCHAR(50)  NOT NULL DEFAULT 'Europe/Kyiv',
+ 18     unit_system    VARCHAR(10)  NOT NULL DEFAULT 'METRIC',
+ 19     enabled        BOOLEAN      NOT NULL DEFAULT TRUE,
+ 20     consent_at     TIMESTAMPTZ,
+ 21     created_at     TIMESTAMPTZ  NOT NULL DEFAULT now(),
+ 22     updated_at     TIMESTAMPTZ  NOT NULL DEFAULT now(),
+ 23     CONSTRAINT chk_users_role CHECK (role IN ('ADMIN', 'DISPATCHER', 'TECHNICIAN', 'CUSTOMER')),
+ 24     CONSTRAINT chk_users_units CHECK (unit_system IN ('METRIC', 'IMPERIAL'))
+ 25 );
+ 26 
+ 27 CREATE TABLE sites (
+ 28     id           UUID PRIMARY KEY,
+ 29     tenant_id    UUID         NOT NULL REFERENCES tenants (id),
+ 30     name         VARCHAR(200) NOT NULL,
+ 31     address      VARCHAR(300),
+ 32     criticality  VARCHAR(20)  NOT NULL DEFAULT 'MEDIUM',
+ 33     time_zone    VARCHAR(50)  NOT NULL DEFAULT 'Europe/Kyiv',
+ 34     created_at   TIMESTAMPTZ  NOT NULL DEFAULT now(),
+ 35     updated_at   TIMESTAMPTZ  NOT NULL DEFAULT now(),
+ 36     CONSTRAINT chk_sites_criticality CHECK (criticality IN ('LOW', 'MEDIUM', 'HIGH', 'CRITICAL'))
+ 37 );
+ 38 
+ 39 CREATE TABLE threshold_profiles (
+ 40     id               UUID PRIMARY KEY,
+ 41     tenant_id        UUID        NOT NULL REFERENCES tenants (id),
+ 42     name             VARCHAR(100) NOT NULL,
+ 43     temp_min_c       NUMERIC(6, 2) NOT NULL,
+ 44     temp_max_c       NUMERIC(6, 2) NOT NULL,
+ 45     voltage_min_v    NUMERIC(6, 2) NOT NULL,
+ 46     offline_minutes  INTEGER     NOT NULL,
+ 47     stable_minutes   INTEGER     NOT NULL,
+ 48     created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+ 49     updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+ 50     CONSTRAINT chk_thresholds_temp CHECK (temp_min_c < temp_max_c),
+ 51     CONSTRAINT chk_thresholds_offline CHECK (offline_minutes > 0),
+ 52     CONSTRAINT chk_thresholds_stable CHECK (stable_minutes > 0)
+ 53 );
+ 54 
+ 55 CREATE TABLE posts (
+ 56     id                    UUID PRIMARY KEY,
+ 57     tenant_id             UUID         NOT NULL REFERENCES tenants (id),
+ 58     site_id               UUID         NOT NULL REFERENCES sites (id),
+ 59     threshold_profile_id  UUID         REFERENCES threshold_profiles (id),
+ 60     name                  VARCHAR(200) NOT NULL,
+ 61     serial_number         VARCHAR(100) NOT NULL,
+ 62     model                 VARCHAR(100),
+ 63     device_key_hash       VARCHAR(64)  NOT NULL,
+ 64     status                VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE',
+ 65     firmware_version      VARCHAR(50),
+ 66     installed_at          TIMESTAMPTZ,
+ 67     last_seen_at          TIMESTAMPTZ,
+ 68     created_at            TIMESTAMPTZ  NOT NULL DEFAULT now(),
+ 69     updated_at            TIMESTAMPTZ  NOT NULL DEFAULT now(),
+ 70     CONSTRAINT chk_posts_status CHECK (status IN ('ACTIVE', 'MAINTENANCE', 'RETIRED')),
+ 71     CONSTRAINT uq_posts_serial UNIQUE (tenant_id, serial_number)
+ 72 );
+ 73 
+ 74 CREATE TABLE instructions (
+ 75     id          UUID PRIMARY KEY,
+ 76     post_id     UUID NOT NULL UNIQUE REFERENCES posts (id) ON DELETE CASCADE,
+ 77     content     TEXT NOT NULL,
+ 78     version     INTEGER NOT NULL DEFAULT 1,
+ 79     updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+ 80 );
+ 81 
+ 82 CREATE TABLE service_windows (
+ 83     id           UUID PRIMARY KEY,
+ 84     site_id      UUID NOT NULL REFERENCES sites (id) ON DELETE CASCADE,
+ 85     day_of_week  SMALLINT NOT NULL,
+ 86     start_time   TIME NOT NULL,
+ 87     end_time     TIME NOT NULL,
+ 88     valid_from   DATE,
+ 89     valid_to     DATE,
+ 90     created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+ 91     CONSTRAINT chk_windows_dow CHECK (day_of_week BETWEEN 1 AND 7),
+ 92     CONSTRAINT chk_windows_time CHECK (start_time < end_time)
+ 93 );
+ 94 
+ 95 CREATE TABLE tickets (
+ 96     id                       UUID PRIMARY KEY,
+ 97     tenant_id                UUID NOT NULL REFERENCES tenants (id),
+ 98     post_id                  UUID NOT NULL REFERENCES posts (id),
+ 99     site_id                  UUID NOT NULL REFERENCES sites (id),
+100     type                     VARCHAR(30) NOT NULL,
+101     status                   VARCHAR(30) NOT NULL DEFAULT 'NEW',
+102     priority                 VARCHAR(20) NOT NULL DEFAULT 'MEDIUM',
+103     title                    VARCHAR(300) NOT NULL,
+104     description              TEXT,
+105     created_by               UUID REFERENCES users (id),
+106     assignee_id              UUID REFERENCES users (id),
+107     target_response_minutes  INTEGER,
+108     due_at                   TIMESTAMPTZ,
+109     created_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
+110     updated_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
+111     closed_at                TIMESTAMPTZ,
+112     CONSTRAINT chk_tickets_type CHECK (type IN ('OFFLINE', 'OVERHEAT', 'UNDERVOLTAGE', 'MANUAL')),
+113     CONSTRAINT chk_tickets_status CHECK (status IN
+114         ('NEW', 'ASSIGNED', 'SCHEDULED', 'IN_PROGRESS', 'AWAITING_VERIFICATION', 'DONE', 'CANCELLED')),
+115     CONSTRAINT chk_tickets_priority CHECK (priority IN ('LOW', 'MEDIUM', 'HIGH', 'CRITICAL'))
+116 );
+117 -- Одна відкрита заявка певного типу на пост
+118 CREATE UNIQUE INDEX uq_tickets_open_post_type ON tickets (post_id, type)
+119     WHERE status NOT IN ('DONE', 'CANCELLED');
+120 
+121 CREATE TABLE visits (
+122     id              UUID PRIMARY KEY,
+123     tenant_id       UUID NOT NULL REFERENCES tenants (id),
+124     ticket_id       UUID NOT NULL REFERENCES tickets (id),
+125     post_id         UUID NOT NULL REFERENCES posts (id),
+126     technician_id   UUID NOT NULL REFERENCES users (id),
+127     status          VARCHAR(20) NOT NULL DEFAULT 'PLANNED',
+128     scheduled_start TIMESTAMPTZ,
+129     scheduled_end   TIMESTAMPTZ,
+130     started_at      TIMESTAMPTZ,
+131     completed_at    TIMESTAMPTZ,
+132     notes           TEXT,
+133     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+134     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+135     CONSTRAINT chk_visits_status CHECK (status IN ('PLANNED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'))
+136 );
+137 
+138 CREATE TABLE self_tests (
+139     id              UUID PRIMARY KEY,
+140     tenant_id       UUID NOT NULL REFERENCES tenants (id),
+141     post_id         UUID NOT NULL REFERENCES posts (id),
+142     visit_id        UUID REFERENCES visits (id),
+143     trigger_source  VARCHAR(20) NOT NULL,
+144     verdict         VARCHAR(10) NOT NULL,
+145     started_at      TIMESTAMPTZ NOT NULL,
+146     finished_at     TIMESTAMPTZ NOT NULL,
+147     received_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+148     CONSTRAINT chk_self_tests_verdict CHECK (verdict IN ('PASS', 'WARN', 'FAIL')),
+149     CONSTRAINT chk_self_tests_trigger CHECK (trigger_source IN ('BUTTON', 'BLE', 'SERVER'))
+150 );
+151 
+152 CREATE TABLE self_test_checks (
+153     id               UUID PRIMARY KEY,
+154     self_test_id     UUID NOT NULL REFERENCES self_tests (id) ON DELETE CASCADE,
+155     name             VARCHAR(50) NOT NULL,
+156     result           VARCHAR(10) NOT NULL,
+157     critical         BOOLEAN NOT NULL DEFAULT FALSE,
+158     measured_value   NUMERIC(12, 4),
+159     threshold_value  NUMERIC(12, 4),
+160     details          VARCHAR(500),
+161     CONSTRAINT chk_checks_result CHECK (result IN ('PASS', 'WARN', 'FAIL'))
+162 );
+163 
+164 CREATE TABLE telemetry_batches (
+165     id                 UUID PRIMARY KEY,
+166     tenant_id          UUID NOT NULL REFERENCES tenants (id),
+167     post_id            UUID NOT NULL REFERENCES posts (id),
+168     device_sent_at     TIMESTAMPTZ,
+169     received_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+170     measurement_count  INTEGER NOT NULL
+171 );
+172 
+173 CREATE TABLE telemetry_measurements (
+174     id             BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+175     batch_id       UUID NOT NULL REFERENCES telemetry_batches (id) ON DELETE CASCADE,
+176     post_id        UUID NOT NULL REFERENCES posts (id),
+177     tenant_id      UUID NOT NULL REFERENCES tenants (id),
+178     measured_at    TIMESTAMPTZ NOT NULL,
+179     temperature_c  NUMERIC(6, 2),
+180     voltage_v      NUMERIC(6, 2),
+181     rssi           INTEGER,
+182     online         BOOLEAN NOT NULL DEFAULT TRUE
+183 );
+184 
+185 CREATE TABLE daily_aggregates (
+186     id                UUID PRIMARY KEY,
+187     post_id           UUID NOT NULL REFERENCES posts (id),
+188     tenant_id         UUID NOT NULL REFERENCES tenants (id),
+189     aggregate_date    DATE NOT NULL,
+190     avg_temp_c        NUMERIC(6, 2),
+191     min_temp_c        NUMERIC(6, 2),
+192     max_temp_c        NUMERIC(6, 2),
+193     avg_voltage_v     NUMERIC(6, 2),
+194     min_voltage_v     NUMERIC(6, 2),
+195     max_voltage_v     NUMERIC(6, 2),
+196     sample_count      INTEGER NOT NULL DEFAULT 0,
+197     downtime_minutes  INTEGER NOT NULL DEFAULT 0,
+198     CONSTRAINT uq_aggregates_post_date UNIQUE (post_id, aggregate_date)
+199 );
+200 
+201 CREATE TABLE audit_log (
+202     id           BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+203     tenant_id    UUID REFERENCES tenants (id),
+204     user_id      UUID REFERENCES users (id),
+205     action       VARCHAR(50) NOT NULL,
+206     entity_type  VARCHAR(50),
+207     entity_id    UUID,
+208     details      JSONB,
+209     created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+210 );
+Б.2. Сервіс приймання телеметрії (service/TelemetryService.java)
+  1 package org.chivqsss.service;
+  2 
+  3 import org.springframework.dao.DataIntegrityViolationException;
+  4 import org.springframework.data.domain.Pageable;
+  5 import org.springframework.stereotype.Service;
+  6 import org.springframework.transaction.annotation.Transactional;
+  7 import org.chivqsss.config.AppProperties;
+  8 import org.chivqsss.domains.Post;
+  9 import org.chivqsss.domains.TelemetryBatch;
+ 10 import org.chivqsss.domains.TelemetryMeasurement;
+ 11 import org.chivqsss.exception.ApiException;
+ 12 import org.chivqsss.exception.ErrorCode;
+ 13 import org.chivqsss.repository.PostRepository;
+ 14 import org.chivqsss.repository.TelemetryBatchRepository;
+ 15 import org.chivqsss.repository.TelemetryMeasurementRepository;
+ 16 import org.chivqsss.security.AuthPrincipal;
+ 17 import org.chivqsss.security.SecurityUtils;
+ 18 import org.chivqsss.web.dto.PageResponse;
+ 19 import org.chivqsss.web.dto.TelemetryDtos.BatchRequest;
+ 20 import org.chivqsss.web.dto.TelemetryDtos.BatchResponse;
+ 21 import org.chivqsss.web.dto.TelemetryDtos.MeasurementInput;
+ 22 import org.chivqsss.web.dto.TelemetryDtos.MeasurementResponse;
+ 23 
+ 24 import java.math.BigDecimal;
+ 25 import java.time.Instant;
+ 26 import java.time.temporal.ChronoUnit;
+ 27 import java.util.ArrayList;
+ 28 import java.util.List;
+ 29 import java.util.Optional;
+ 30 import java.util.UUID;
+ 31 
+ 32 /**
+ 33  * Сервіс телеметрії: ідемпотентне приймання пакетів від пристроїв і перегляд вимірювань.
+ 34  * Повторне надсилання пакета з тим самим batchId не дублює дані.
+ 35  */
+ 36 @Service
+ 37 public class TelemetryService {
+ 38 
+ 39     private static final BigDecimal TEMP_MIN = new BigDecimal("-60");
+ 40     private static final BigDecimal TEMP_MAX = new BigDecimal("150");
+ 41     private static final BigDecimal VOLTAGE_MAX = new BigDecimal("60");
+ 42 
+ 43     private final TelemetryBatchRepository batchRepository;
+ 44     private final TelemetryMeasurementRepository measurementRepository;
+ 45     private final PostRepository postRepository;
+ 46     private final AppProperties properties;
+ 47     private final SecurityUtils securityUtils;
+ 48     private final AuditService auditService;
+ 49 
+ 50     public TelemetryService(TelemetryBatchRepository batchRepository,
+ 51                             TelemetryMeasurementRepository measurementRepository,
+ 52                             PostRepository postRepository, AppProperties properties,
+ 53                             SecurityUtils securityUtils, AuditService auditService) {
+ 54         this.batchRepository = batchRepository;
+ 55         this.measurementRepository = measurementRepository;
+ 56         this.postRepository = postRepository;
+ 57         this.properties = properties;
+ 58         this.securityUtils = securityUtils;
+ 59         this.auditService = auditService;
+ 60     }
+ 61 
+ 62     /**
+ 63      * Приймає пакет телеметрії від автентифікованого пристрою.
+ 64      */
+ 65     @Transactional
+ 66     public BatchResponse ingest(BatchRequest request) {
+ 67         AuthPrincipal.Device device = requireDevice();
+ 68         Optional<TelemetryBatch> existing = batchRepository.findById(request.batchId());
+ 69         if (existing.isPresent()) {
+ 70             return duplicateResponse(existing.get());
+ 71         }
+ 72         List<MeasurementInput> inputs = request.measurements();
+ 73         if (inputs.isEmpty()) {
+ 74             throw new ApiException(ErrorCode.VALIDATION, "telemetry.emptyBatch");
+ 75         }
+ 76         if (inputs.size() > properties.telemetry().maxBatchSize()) {
+ 77             throw new ApiException(ErrorCode.VALIDATION, "telemetry.batchTooLarge");
+ 78         }
+ 79         inputs.forEach(this::validateMeasurement);
+ 80 
+ 81         Instant now = Instant.now();
+ 82         TelemetryBatch batch = new TelemetryBatch();
+ 83         batch.setId(request.batchId());
+ 84         batch.setTenantId(device.tenantId());
+ 85         batch.setPostId(device.postId());
+ 86         batch.setDeviceSentAt(request.deviceSentAt());
+ 87         batch.setReceivedAt(now);
+ 88         batch.setMeasurementCount(inputs.size());
+ 89 
+ 90         List<TelemetryMeasurement> measurements = new ArrayList<>(inputs.size());
+ 91         for (MeasurementInput input : inputs) {
+ 92             TelemetryMeasurement measurement = new TelemetryMeasurement();
+ 93             measurement.setBatchId(batch.getId());
+ 94             measurement.setPostId(device.postId());
+ 95             measurement.setTenantId(device.tenantId());
+ 96             measurement.setMeasuredAt(input.measuredAt());
+ 97             measurement.setTemperatureC(input.temperatureC());
+ 98             measurement.setVoltageV(input.voltageV());
+ 99             measurement.setRssi(input.rssi());
+100             measurement.setOnline(input.online() == null || input.online());
+101             measurements.add(measurement);
+102         }
+103 
+104         try {
+105             batchRepository.saveAndFlush(batch);
+106         } catch (DataIntegrityViolationException ex) {
+107             TelemetryBatch concurrent = batchRepository.findById(request.batchId()).orElseThrow();
+108             return duplicateResponse(concurrent);
+109         }
+110         measurementRepository.saveAll(measurements);
+111         touchPost(device.postId(), now);
+112         auditService.log("INGEST", "TELEMETRY_BATCH", batch.getId(), null);
+113         return new BatchResponse(batch.getId(), true, false, batch.getMeasurementCount());
+114     }
+115 
+116     @Transactional(readOnly = true)
+117     public PageResponse<MeasurementResponse> query(UUID postId, Instant from, Instant to, Pageable pageable) {
+118         UUID tenantId = securityUtils.currentTenantId();
+119         postRepository.findByIdAndTenantId(postId, tenantId)
+120                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "post.notFound"));
+121         Instant effectiveTo = (to == null) ? Instant.now() : to;
+122         Instant effectiveFrom = (from == null) ? effectiveTo.minus(24, ChronoUnit.HOURS) : from;
+123         var page = measurementRepository
+124                 .findAllByTenantIdAndPostIdAndMeasuredAtBetweenOrderByMeasuredAtAsc(
+125                         tenantId, postId, effectiveFrom, effectiveTo, pageable)
+126                 .map(MeasurementResponse::from);
+127         return PageResponse.from(page);
+128     }
+129 
+130     private BatchResponse duplicateResponse(TelemetryBatch batch) {
+131         return new BatchResponse(batch.getId(), true, true, batch.getMeasurementCount());
+132     }
+133 
+134     private void touchPost(UUID postId, Instant now) {
+135         postRepository.findById(postId).ifPresent(post -> {
+136             post.setLastSeenAt(now);
+137             postRepository.save(post);
+138         });
+139     }
+140 
+141     private AuthPrincipal.Device requireDevice() {
+142         AuthPrincipal principal = securityUtils.requirePrincipal();
+143         if (!(principal instanceof AuthPrincipal.Device device)) {
+144             throw new ApiException(ErrorCode.FORBIDDEN, "error.forbidden");
+145         }
+146         return device;
+147     }
+148 
+149     private void validateMeasurement(MeasurementInput input) {
+150         boolean tempInvalid = input.temperatureC() != null
+151                 && (input.temperatureC().compareTo(TEMP_MIN) < 0 || input.temperatureC().compareTo(TEMP_MAX) > 0);
+152         boolean voltageInvalid = input.voltageV() != null
+153                 && (input.voltageV().signum() < 0 || input.voltageV().compareTo(VOLTAGE_MAX) > 0);
+154         boolean rssiInvalid = input.rssi() != null && (input.rssi() < -120 || input.rssi() > 0);
+155         if (tempInvalid || voltageInvalid || rssiInvalid) {
+156             throw new ApiException(ErrorCode.VALIDATION, "telemetry.invalidMeasurement");
+157         }
+158     }
+159 }
+Б.3. Репозиторій вимірювань (TelemetryMeasurementRepository.java)
+  1 package org.chivqsss.repository;
+  2 
+  3 import org.springframework.data.domain.Page;
+  4 import org.springframework.data.domain.Pageable;
+  5 import org.springframework.data.jpa.repository.JpaRepository;
+  6 import org.chivqsss.domains.TelemetryMeasurement;
+  7 
+  8 import java.time.Instant;
+  9 import java.util.UUID;
+ 10 
+ 11 public interface TelemetryMeasurementRepository extends JpaRepository<TelemetryMeasurement, Long> {
+ 12 
+ 13     Page<TelemetryMeasurement> findAllByTenantIdAndPostIdAndMeasuredAtBetweenOrderByMeasuredAtAsc(
+ 14             UUID tenantId, UUID postId, Instant from, Instant to, Pageable pageable);
+ 15 
+ 16     long countByBatchId(UUID batchId);
+ 17 }
+Б.4. Репозиторій заявок із фільтрами (repository/TicketRepository.java)
+  1 package org.chivqsss.repository;
+  2 
+  3 import org.springframework.data.domain.Page;
+  4 import org.springframework.data.domain.Pageable;
+  5 import org.springframework.data.jpa.repository.JpaRepository;
+  6 import org.springframework.data.jpa.repository.Query;
+  7 import org.springframework.data.repository.query.Param;
+  8 import org.chivqsss.domains.Ticket;
+  9 import org.chivqsss.domains.TicketPriority;
+ 10 import org.chivqsss.domains.TicketStatus;
+ 11 
+ 12 import java.util.Optional;
+ 13 import java.util.UUID;
+ 14 
+ 15 public interface TicketRepository extends JpaRepository<Ticket, UUID> {
+ 16 
+ 17     Optional<Ticket> findByIdAndTenantId(UUID id, UUID tenantId);
+ 18 
+ 19     /**
+ 20      * Пошук заявок із довільними фільтрами (стан, пріоритет, пост).
+ 21      *_Null_ означає «без фільтра».
+ 22      */
+ 23     @Query("""
+ 24             SELECT t FROM Ticket t
+ 25             WHERE t.tenantId = :tenantId
+ 26               AND (:status IS NULL OR t.status = :status)
+ 27               AND (:priority IS NULL OR t.priority = :priority)
+ 28               AND (:postId IS NULL OR t.postId = :postId)
+ 29             """)
+ 30     Page<Ticket> search(@Param("tenantId") UUID tenantId,
+ 31                         @Param("status") TicketStatus status,
+ 32                         @Param("priority") TicketPriority priority,
+ 33                         @Param("postId") UUID postId,
+ 34                         Pageable pageable);
+ 35 }
+ДОДАТОК В. ФРАГМЕНТИ ПРОГРАМНОГО КОДУ: ВЗАЄМОДІЯ СЕРВЕРНОЇ ЧАСТИНИ З КЛІЄНТАМИ
+В.1. Фільтр автентифікації JWT (security/JwtAuthFilter.java)
+  1 package org.chivqsss.security;
+  2 
+  3 import io.jsonwebtoken.Claims;
+  4 import io.jsonwebtoken.JwtException;
+  5 import jakarta.servlet.FilterChain;
+  6 import jakarta.servlet.ServletException;
+  7 import jakarta.servlet.http.HttpServletRequest;
+  8 import jakarta.servlet.http.HttpServletResponse;
+  9 import org.springframework.lang.NonNull;
+ 10 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+ 11 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+ 12 import org.springframework.security.core.context.SecurityContextHolder;
+ 13 import org.springframework.stereotype.Component;
+ 14 import org.springframework.web.filter.OncePerRequestFilter;
+ 15 import org.chivqsss.domains.User;
+ 16 import org.chivqsss.repository.UserRepository;
+ 17 
+ 18 import java.io.IOException;
+ 19 import java.util.List;
+ 20 import java.util.Optional;
+ 21 import java.util.UUID;
+ 22 
+ 23 /**
+ 24  * Фільтр автентифікації за JWT (заголовок Authorization: Bearer).
+ 25  * Успішна перевірка додає користувача до контексту безпеки.
+ 26  */
+ 27 @Component
+ 28 public class JwtAuthFilter extends OncePerRequestFilter {
+ 29 
+ 30     private static final String HEADER = "Authorization";
+ 31     private static final String PREFIX = "Bearer ";
+ 32 
+ 33     private final JwtService jwtService;
+ 34     private final UserRepository userRepository;
+ 35 
+ 36     public JwtAuthFilter(JwtService jwtService, UserRepository userRepository) {
+ 37         this.jwtService = jwtService;
+ 38         this.userRepository = userRepository;
+ 39     }
+ 40 
+ 41     @Override
+ 42     protected void doFilterInternal(@NonNull HttpServletRequest request,
+ 43                                     @NonNull HttpServletResponse response,
+ 44                                     @NonNull FilterChain filterChain) throws ServletException, IOException {
+ 45         String header = request.getHeader(HEADER);
+ 46         if (header != null && header.startsWith(PREFIX)
+ 47                 && SecurityContextHolder.getContext().getAuthentication() == null) {
+ 48             authenticate(header.substring(PREFIX.length()));
+ 49         }
+ 50         filterChain.doFilter(request, response);
+ 51     }
+ 52 
+ 53     private void authenticate(String token) {
+ 54         try {
+ 55             Claims claims = jwtService.parse(token);
+ 56             if (jwtService.isRefreshToken(claims)) {
+ 57                 return;
+ 58             }
+ 59             UUID userId = jwtService.extractUserId(claims);
+ 60             Optional<User> userOpt = userRepository.findById(userId);
+ 61             if (userOpt.isEmpty() || !userOpt.get().isEnabled()) {
+ 62                 return;
+ 63             }
+ 64             User user = userOpt.get();
+ 65             AuthPrincipal.User principal =
+ 66                     new AuthPrincipal.User(user.getId(), user.getTenantId(), user.getRole(), user.getEmail());
+ 67             var authorities = List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name()));
+ 68             var authentication = new UsernamePasswordAuthenticationToken(principal, null, authorities);
+ 69             SecurityContextHolder.getContext().setAuthentication(authentication);
+ 70         } catch (JwtException | IllegalArgumentException ex) {
+ 71             SecurityContextHolder.clearContext();
+ 72         }
+ 73     }
+ 74 }
+В.2. Конфігурація безпеки (config/SecurityConfig.java)
+  1 package org.chivqsss.config;
+  2 
+  3 import com.fasterxml.jackson.databind.ObjectMapper;
+  4 import jakarta.servlet.http.HttpServletResponse;
+  5 import org.springframework.context.MessageSource;
+  6 import org.springframework.context.annotation.Bean;
+  7 import org.springframework.context.annotation.Configuration;
+  8 import org.springframework.http.HttpMethod;
+  9 import org.springframework.http.HttpStatus;
+ 10 import org.springframework.http.MediaType;
+ 11 import org.springframework.http.ProblemDetail;
+ 12 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+ 13 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+ 14 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+ 15 import org.springframework.security.config.http.SessionCreationPolicy;
+ 16 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+ 17 import org.springframework.security.crypto.password.PasswordEncoder;
+ 18 import org.springframework.security.web.SecurityFilterChain;
+ 19 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+ 20 import org.springframework.web.cors.CorsConfiguration;
+ 21 import org.springframework.web.cors.CorsConfigurationSource;
+ 22 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+ 23 import org.chivqsss.security.DeviceAuthFilter;
+ 24 import org.chivqsss.security.JwtAuthFilter;
+ 25 
+ 26 import java.io.IOException;
+ 27 import java.util.List;
+ 28 import java.util.Locale;
+ 29 
+ 30 /**
+ 31  * Конфігурація безпеки: stateless-сесії, JWT для користувачів,
+ 32  * ключ пристрою для IoT, розмежування доступу за ролями.
+ 33  */
+ 34 @Configuration
+ 35 @EnableMethodSecurity
+ 36 public class SecurityConfig {
+ 37 
+ 38     private final JwtAuthFilter jwtAuthFilter;
+ 39     private final DeviceAuthFilter deviceAuthFilter;
+ 40     private final MessageSource messageSource;
+ 41     private final ObjectMapper objectMapper;
+ 42 
+ 43     public SecurityConfig(JwtAuthFilter jwtAuthFilter, DeviceAuthFilter deviceAuthFilter,
+ 44                           MessageSource messageSource, ObjectMapper objectMapper) {
+ 45         this.jwtAuthFilter = jwtAuthFilter;
+ 46         this.deviceAuthFilter = deviceAuthFilter;
+ 47         this.messageSource = messageSource;
+ 48         this.objectMapper = objectMapper;
+ 49     }
+ 50 
+ 51     @Bean
+ 52     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+ 53         http
+ 54                 .csrf(AbstractHttpConfigurer::disable)
+ 55                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
+ 56                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+ 57                 .authorizeHttpRequests(auth -> auth
+ 58                         .requestMatchers("/api/v1/auth/login", "/api/v1/auth/refresh").permitAll()
+ 59                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
+ 60                         .requestMatchers("/api/v1/telemetry/**").hasRole("DEVICE")
+ 61                         .requestMatchers(HttpMethod.POST, "/api/v1/self-tests").hasRole("DEVICE")
+ 62                         .requestMatchers("/api/v1/users/**").hasRole("ADMIN")
+ 63                         .requestMatchers("/api/v1/audit/**").hasAnyRole("ADMIN", "DISPATCHER")
+ 64                         .anyRequest().authenticated())
+ 65                 .exceptionHandling(ex -> ex
+ 66                         .authenticationEntryPoint((request, response, authException) ->
+ 67                                 writeProblem(response, HttpStatus.UNAUTHORIZED, "error.unauthorized"))
+ 68                         .accessDeniedHandler((request, response, deniedException) ->
+ 69                                 writeProblem(response, HttpStatus.FORBIDDEN, "error.forbidden")))
+ 70                 .addFilterBefore(deviceAuthFilter, UsernamePasswordAuthenticationFilter.class)
+ 71                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
+ 72         return http.build();
+ 73     }
+ 74 
+ 75     @Bean
+ 76     public PasswordEncoder passwordEncoder() {
+ 77         return new BCryptPasswordEncoder();
+ 78     }
+ 79 
+ 80     @Bean
+ 81     public CorsConfigurationSource corsConfigurationSource() {
+ 82         CorsConfiguration configuration = new CorsConfiguration();
+ 83         configuration.setAllowedOriginPatterns(List.of("http://localhost:*", "http://127.0.0.1:*"));
+ 84         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+ 85         configuration.setAllowedHeaders(List.of("*"));
+ 86         configuration.setAllowCredentials(true);
+ 87         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+ 88         source.registerCorsConfiguration("/**", configuration);
+ 89         return source;
+ 90     }
+ 91 
+ 92     private void writeProblem(HttpServletResponse response, HttpStatus status, String messageKey) throws IOException {
+ 93         Locale locale = org.springframework.context.i18n.LocaleContextHolder.getLocale();
+ 94         String message = messageSource.getMessage(messageKey, null, messageKey, locale);
+ 95         ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, message);
+ 96         problem.setTitle(status.getReasonPhrase());
+ 97         response.setStatus(status.value());
+ 98         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+ 99         response.setCharacterEncoding("UTF-8");
+100         objectMapper.writeValue(response.getWriter(), problem);
+101     }
+102 }
+В.3. Сервіс заявок: життєвий цикл (service/TicketService.java)
+  1 package org.chivqsss.service;
+  2 
+  3 import org.springframework.dao.DataIntegrityViolationException;
+  4 import org.springframework.data.domain.Pageable;
+  5 import org.springframework.stereotype.Service;
+  6 import org.springframework.transaction.annotation.Transactional;
+  7 import org.chivqsss.domains.Post;
+  8 import org.chivqsss.domains.Role;
+  9 import org.chivqsss.domains.Ticket;
+ 10 import org.chivqsss.domains.TicketPriority;
+ 11 import org.chivqsss.domains.TicketStatus;
+ 12 import org.chivqsss.domains.User;
+ 13 import org.chivqsss.exception.ApiException;
+ 14 import org.chivqsss.exception.ErrorCode;
+ 15 import org.chivqsss.repository.PostRepository;
+ 16 import org.chivqsss.repository.TicketRepository;
+ 17 import org.chivqsss.repository.UserRepository;
+ 18 import org.chivqsss.security.SecurityUtils;
+ 19 import org.chivqsss.web.dto.PageResponse;
+ 20 import org.chivqsss.web.dto.TicketDtos.AssignRequest;
+ 21 import org.chivqsss.web.dto.TicketDtos.TicketRequest;
+ 22 import org.chivqsss.web.dto.TicketDtos.TicketResponse;
+ 23 
+ 24 import java.time.Instant;
+ 25 import java.time.temporal.ChronoUnit;
+ 26 import java.util.EnumMap;
+ 27 import java.util.EnumSet;
+ 28 import java.util.Map;
+ 29 import java.util.Set;
+ 30 import java.util.UUID;
+ 31 
+ 32 /**
+ 33  * Сервіс заявок: CRUD, призначення техніка та керування життєвим циклом.
+ 34  * Допустимі переходи станів обмежені таблицею переходів.
+ 35  */
+ 36 @Service
+ 37 public class TicketService {
+ 38 
+ 39     /**
+ 40      * Таблиця допустимих переходів станів заявки.
+ 41      * Повна перевірка відновлення (самотест + стабільна телеметрія) реалізується в ЛР3;
+ 42      * у ЛР2 перехід до DONE дозволено з стану AWAITING_VERIFICATION.
+ 43      */
+ 44     private static final Map<TicketStatus, Set<TicketStatus>> TRANSITIONS = new EnumMap<>(TicketStatus.class);
+ 45 
+ 46     static {
+ 47         TRANSITIONS.put(TicketStatus.NEW, EnumSet.of(TicketStatus.ASSIGNED, TicketStatus.CANCELLED));
+ 48         TRANSITIONS.put(TicketStatus.ASSIGNED,
+ 49                 EnumSet.of(TicketStatus.SCHEDULED, TicketStatus.IN_PROGRESS, TicketStatus.NEW, TicketStatus.CANCELLED));
+ 50         TRANSITIONS.put(TicketStatus.SCHEDULED, EnumSet.of(TicketStatus.IN_PROGRESS, TicketStatus.CANCELLED));
+ 51         TRANSITIONS.put(TicketStatus.IN_PROGRESS,
+ 52                 EnumSet.of(TicketStatus.AWAITING_VERIFICATION, TicketStatus.CANCELLED));
+ 53         TRANSITIONS.put(TicketStatus.AWAITING_VERIFICATION, EnumSet.of(TicketStatus.DONE, TicketStatus.IN_PROGRESS));
+ 54         TRANSITIONS.put(TicketStatus.DONE, EnumSet.noneOf(TicketStatus.class));
+ 55         TRANSITIONS.put(TicketStatus.CANCELLED, EnumSet.noneOf(TicketStatus.class));
+ 56     }
+ 57 
+ 58     private final TicketRepository ticketRepository;
+ 59     private final PostRepository postRepository;
+ 60     private final UserRepository userRepository;
+ 61     private final SecurityUtils securityUtils;
+ 62     private final AuditService auditService;
+ 63 
+ 64     public TicketService(TicketRepository ticketRepository, PostRepository postRepository,
+ 65                          UserRepository userRepository, SecurityUtils securityUtils, AuditService auditService) {
+ 66         this.ticketRepository = ticketRepository;
+ 67         this.postRepository = postRepository;
+ 68         this.userRepository = userRepository;
+ 69         this.securityUtils = securityUtils;
+ 70         this.auditService = auditService;
+ 71     }
+ 72 
+ 73     @Transactional(readOnly = true)
+ 74     public PageResponse<TicketResponse> search(TicketStatus status, TicketPriority priority,
+ 75                                                UUID postId, Pageable pageable) {
+ 76         UUID tenantId = securityUtils.currentTenantId();
+ 77         return PageResponse.from(
+ 78                 ticketRepository.search(tenantId, status, priority, postId, pageable).map(TicketResponse::from));
+ 79     }
+ 80 
+ 81     @Transactional(readOnly = true)
+ 82     public TicketResponse get(UUID id) {
+ 83         return TicketResponse.from(requireTicket(id));
+ 84     }
+ 85 
+ 86     @Transactional
+ 87     public TicketResponse create(TicketRequest request) {
+ 88         UUID tenantId = securityUtils.currentTenantId();
+ 89         Post post = postRepository.findByIdAndTenantId(request.postId(), tenantId)
+ 90                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "post.notFound"));
+ 91         Instant now = Instant.now();
+ 92         Ticket ticket = new Ticket();
+ 93         ticket.setId(UUID.randomUUID());
+ 94         ticket.setTenantId(tenantId);
+ 95         ticket.setPostId(post.getId());
+ 96         ticket.setSiteId(post.getSiteId());
+ 97         ticket.setType(request.type());
+ 98         ticket.setStatus(TicketStatus.NEW);
+ 99         ticket.setPriority(request.priority() == null ? TicketPriority.MEDIUM : request.priority());
+100         ticket.setTitle(request.title());
+101         ticket.setDescription(request.description());
+102         ticket.setCreatedBy(securityUtils.requireUser().userId());
+103         ticket.setTargetResponseMinutes(request.targetResponseMinutes());
+104         if (request.targetResponseMinutes() != null) {
+105             ticket.setDueAt(now.plus(request.targetResponseMinutes(), ChronoUnit.MINUTES));
+106         }
+107         ticket.setCreatedAt(now);
+108         ticket.setUpdatedAt(now);
+109         Ticket saved = saveDeduplicated(ticket);
+110         auditService.log("CREATE", "TICKET", saved.getId(), null);
+111         return TicketResponse.from(saved);
+112     }
+113 
+114     @Transactional
+115     public TicketResponse update(UUID id, TicketRequest request) {
+116         Ticket ticket = requireTicket(id);
+117         ticket.setTitle(request.title());
+118         ticket.setDescription(request.description());
+119         if (request.priority() != null) {
+120             ticket.setPriority(request.priority());
+121         }
+122         ticket.setTargetResponseMinutes(request.targetResponseMinutes());
+123         ticket.setUpdatedAt(Instant.now());
+124         Ticket saved = ticketRepository.save(ticket);
+125         auditService.log("UPDATE", "TICKET", saved.getId(), null);
+126         return TicketResponse.from(saved);
+127     }
+128 
+129     @Transactional
+130     public TicketResponse assign(UUID id, AssignRequest request) {
+131         Ticket ticket = requireTicket(id);
+132         UUID tenantId = securityUtils.currentTenantId();
+133         User technician = userRepository.findByIdAndTenantId(request.technicianId(), tenantId)
+134                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "user.notFound"));
+135         if (technician.getRole() != Role.TECHNICIAN) {
+136             throw new ApiException(ErrorCode.VALIDATION, "ticket.assigneeNotTechnician");
+137         }
+138         if (ticket.getAssigneeId() != null && !ticket.getAssigneeId().equals(request.technicianId())) {
+139             throw new ApiException(ErrorCode.CONFLICT, "ticket.alreadyAssigned");
+140         }
+141         ticket.setAssigneeId(technician.getId());
+142         if (ticket.getStatus() == TicketStatus.NEW) {
+143             ticket.setStatus(TicketStatus.ASSIGNED);
+144         }
+145         ticket.setUpdatedAt(Instant.now());
+146         Ticket saved = ticketRepository.save(ticket);
+147         auditService.log("ASSIGN", "TICKET", saved.getId(), null);
+148         return TicketResponse.from(saved);
+149     }
+150 
+151     @Transactional
+152     public TicketResponse changeStatus(UUID id, TicketStatus target) {
+153         Ticket ticket = requireTicket(id);
+154         TicketStatus current = ticket.getStatus();
+155         Set<TicketStatus> allowed = TRANSITIONS.getOrDefault(current, EnumSet.noneOf(TicketStatus.class));
+156         if (!allowed.contains(target)) {
+157             throw new ApiException(ErrorCode.CONFLICT, "ticket.invalidTransition", current, target);
+158         }
+159         ticket.setStatus(target);
+160         ticket.setUpdatedAt(Instant.now());
+161         if (target == TicketStatus.DONE || target == TicketStatus.CANCELLED) {
+162             ticket.setClosedAt(Instant.now());
+163         }
+164         Ticket saved = ticketRepository.save(ticket);
+165         auditService.log("STATUS", "TICKET", saved.getId(), "{\"to\":\"" + target + "\"}");
+166         return TicketResponse.from(saved);
+167     }
+168 
+169     @Transactional
+170     public void delete(UUID id) {
+171         Ticket ticket = requireTicket(id);
+172         ticketRepository.delete(ticket);
+173         auditService.log("DELETE", "TICKET", id, null);
+174     }
+175 
+176     private Ticket requireTicket(UUID id) {
+177         return ticketRepository.findByIdAndTenantId(id, securityUtils.currentTenantId())
+178                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "ticket.notFound"));
+179     }
+180 
+181     /**
+182      * Зберігає заявку; порушення унікального індексу відкритих заявок трактується як конфлікт (дедуплікація).
+183      */
+184     private Ticket saveDeduplicated(Ticket ticket) {
+185         try {
+186             return ticketRepository.saveAndFlush(ticket);
+187         } catch (DataIntegrityViolationException ex) {
+188             throw new ApiException(ErrorCode.CONFLICT, "error.conflict");
+189         }
+190     }
+191 }
+В.4. Контролер заявок (web/TicketController.java)
+  1 package org.chivqsss.web;
+  2 
+  3 import io.swagger.v3.oas.annotations.Operation;
+  4 import io.swagger.v3.oas.annotations.tags.Tag;
+  5 import jakarta.validation.Valid;
+  6 import org.springframework.data.domain.Pageable;
+  7 import org.springframework.data.web.PageableDefault;
+  8 import org.springframework.http.HttpStatus;
+  9 import org.springframework.security.access.prepost.PreAuthorize;
+ 10 import org.springframework.web.bind.annotation.DeleteMapping;
+ 11 import org.springframework.web.bind.annotation.GetMapping;
+ 12 import org.springframework.web.bind.annotation.PathVariable;
+ 13 import org.springframework.web.bind.annotation.PostMapping;
+ 14 import org.springframework.web.bind.annotation.PutMapping;
+ 15 import org.springframework.web.bind.annotation.RequestBody;
+ 16 import org.springframework.web.bind.annotation.RequestMapping;
+ 17 import org.springframework.web.bind.annotation.RequestParam;
+ 18 import org.springframework.web.bind.annotation.ResponseStatus;
+ 19 import org.springframework.web.bind.annotation.RestController;
+ 20 import org.chivqsss.domains.TicketPriority;
+ 21 import org.chivqsss.domains.TicketStatus;
+ 22 import org.chivqsss.service.TicketService;
+ 23 import org.chivqsss.web.dto.PageResponse;
+ 24 import org.chivqsss.web.dto.TicketDtos.AssignRequest;
+ 25 import org.chivqsss.web.dto.TicketDtos.StatusRequest;
+ 26 import org.chivqsss.web.dto.TicketDtos.TicketRequest;
+ 27 import org.chivqsss.web.dto.TicketDtos.TicketResponse;
+ 28 
+ 29 import java.util.UUID;
+ 30 
+ 31 /**
+ 32  * API заявок на обслуговування: черга, життєвий цикл, призначення.
+ 33  */
+ 34 @RestController
+ 35 @RequestMapping("/api/v1/tickets")
+ 36 @Tag(name = "Заявки")
+ 37 public class TicketController {
+ 38 
+ 39     private final TicketService ticketService;
+ 40 
+ 41     public TicketController(TicketService ticketService) {
+ 42         this.ticketService = ticketService;
+ 43     }
+ 44 
+ 45     @GetMapping
+ 46     @Operation(summary = "Черга заявок із фільтрами за станом, пріоритетом і постом")
+ 47     public PageResponse<TicketResponse> search(@RequestParam(required = false) TicketStatus status,
+ 48                                                @RequestParam(required = false) TicketPriority priority,
+ 49                                                @RequestParam(required = false) UUID postId,
+ 50                                                @PageableDefault(size = 20) Pageable pageable) {
+ 51         return ticketService.search(status, priority, postId, pageable);
+ 52     }
+ 53 
+ 54     @GetMapping("/{id}")
+ 55     @Operation(summary = "Отримати заявку")
+ 56     public TicketResponse get(@PathVariable UUID id) {
+ 57         return ticketService.get(id);
+ 58     }
+ 59 
+ 60     @PostMapping
+ 61     @ResponseStatus(HttpStatus.CREATED)
+ 62     @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
+ 63     @Operation(summary = "Створити заявку")
+ 64     public TicketResponse create(@Valid @RequestBody TicketRequest request) {
+ 65         return ticketService.create(request);
+ 66     }
+ 67 
+ 68     @PutMapping("/{id}")
+ 69     @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
+ 70     @Operation(summary = "Оновити заявку")
+ 71     public TicketResponse update(@PathVariable UUID id, @Valid @RequestBody TicketRequest request) {
+ 72         return ticketService.update(id, request);
+ 73     }
+ 74 
+ 75     @PostMapping("/{id}/assign")
+ 76     @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
+ 77     @Operation(summary = "Призначити техніка на заявку")
+ 78     public TicketResponse assign(@PathVariable UUID id, @Valid @RequestBody AssignRequest request) {
+ 79         return ticketService.assign(id, request);
+ 80     }
+ 81 
+ 82     @PostMapping("/{id}/status")
+ 83     @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'TECHNICIAN')")
+ 84     @Operation(summary = "Змінити стан заявки (за таблицею переходів)")
+ 85     public TicketResponse changeStatus(@PathVariable UUID id, @Valid @RequestBody StatusRequest request) {
+ 86         return ticketService.changeStatus(id, request.status());
+ 87     }
+ 88 
+ 89     @DeleteMapping("/{id}")
+ 90     @ResponseStatus(HttpStatus.NO_CONTENT)
+ 91     @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
+ 92     @Operation(summary = "Видалити заявку")
+ 93     public void delete(@PathVariable UUID id) {
+ 94         ticketService.delete(id);
+ 95     }
+ 96 }
+В.5. Контролер автентифікації (web/AuthController.java)
+  1 package org.chivqsss.web;
+  2 
+  3 import io.swagger.v3.oas.annotations.Operation;
+  4 import io.swagger.v3.oas.annotations.tags.Tag;
+  5 import jakarta.validation.Valid;
+  6 import org.springframework.web.bind.annotation.GetMapping;
+  7 import org.springframework.web.bind.annotation.PostMapping;
+  8 import org.springframework.web.bind.annotation.RequestBody;
+  9 import org.springframework.web.bind.annotation.RequestMapping;
+ 10 import org.springframework.web.bind.annotation.RestController;
+ 11 import org.chivqsss.service.AuthService;
+ 12 import org.chivqsss.web.dto.AuthDtos.LoginRequest;
+ 13 import org.chivqsss.web.dto.AuthDtos.RefreshRequest;
+ 14 import org.chivqsss.web.dto.AuthDtos.TokenResponse;
+ 15 import org.chivqsss.web.dto.AuthDtos.UserResponse;
+ 16 
+ 17 /**
+ 18  * API автентифікації та профілю поточного користувача.
+ 19  */
+ 20 @RestController
+ 21 @RequestMapping("/api/v1/auth")
+ 22 @Tag(name = "Автентифікація")
+ 23 public class AuthController {
+ 24 
+ 25     private final AuthService authService;
+ 26 
+ 27     public AuthController(AuthService authService) {
+ 28         this.authService = authService;
+ 29     }
+ 30 
+ 31     @PostMapping("/login")
+ 32     @Operation(summary = "Вхід за email і паролем, отримання JWT-токенів")
+ 33     public TokenResponse login(@Valid @RequestBody LoginRequest request) {
+ 34         return authService.login(request);
+ 35     }
+ 36 
+ 37     @PostMapping("/refresh")
+ 38     @Operation(summary = "Оновлення пари токенів за refresh-токеном")
+ 39     public TokenResponse refresh(@Valid @RequestBody RefreshRequest request) {
+ 40         return authService.refresh(request);
+ 41     }
+ 42 
+ 43     @GetMapping("/me")
+ 44     @Operation(summary = "Профіль поточного користувача")
+ 45     public UserResponse me() {
+ 46         return authService.me();
+ 47     }
+ 48 }
