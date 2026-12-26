@@ -9,6 +9,10 @@ spring:
     open-in-view: false
   flyway:
     locations: classpath:db/migration
+  messages:
+    basename: i18n/messages
+    encoding: UTF-8
+    fallback-to-system-locale: false
 
 sensordesk:
   jwt:
