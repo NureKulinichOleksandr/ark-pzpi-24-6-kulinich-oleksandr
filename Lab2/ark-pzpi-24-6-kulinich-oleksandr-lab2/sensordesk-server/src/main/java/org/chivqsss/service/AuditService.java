@@ -45,14 +45,30 @@ public class AuditService {
      */
     @Transactional(propagation = Propagation.REQUIRED)
     public void log(String action, String entityType, UUID entityId, String details) {
-        AuditLog entry = new AuditLog();
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        UUID tenantId = null;
+        UUID userId = null;
         if (authentication != null && authentication.getPrincipal() instanceof AuthPrincipal principal) {
-            entry.setTenantId(principal.tenantId());
+            tenantId = principal.tenantId();
             if (principal instanceof AuthPrincipal.User user) {
-                entry.setUserId(user.userId());
+                userId = user.userId();
             }
         }
+        save(tenantId, userId, action, entityType, entityId, details);
+    }
+
+    /**
+     * Записує системну подію аудиту від імені замовника (без користувача)
+     */
+    @Transactional(propagation = Propagation.REQUIRED)
+    public void logForTenant(UUID tenantId, String action, String entityType, UUID entityId, String details) {
+        save(tenantId, null, action, entityType, entityId, details);
+    }
+
+    private void save(UUID tenantId, UUID userId, String action, String entityType, UUID entityId, String details) {
+        AuditLog entry = new AuditLog();
+        entry.setTenantId(tenantId);
+        entry.setUserId(userId);
         entry.setAction(action);
         entry.setEntityType(entityType);
         entry.setEntityId(entityId);

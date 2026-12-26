@@ -46,17 +46,20 @@ public class TelemetryService {
     private final AppProperties properties;
     private final SecurityUtils securityUtils;
     private final AuditService auditService;
+    private final RulesEngine rulesEngine;
 
     public TelemetryService(TelemetryBatchRepository batchRepository,
                             TelemetryMeasurementRepository measurementRepository,
                             PostRepository postRepository, AppProperties properties,
-                            SecurityUtils securityUtils, AuditService auditService) {
+                            SecurityUtils securityUtils, AuditService auditService,
+                            RulesEngine rulesEngine) {
         this.batchRepository = batchRepository;
         this.measurementRepository = measurementRepository;
         this.postRepository = postRepository;
         this.properties = properties;
         this.securityUtils = securityUtils;
         this.auditService = auditService;
+        this.rulesEngine = rulesEngine;
     }
 
     /**
@@ -110,6 +113,7 @@ public class TelemetryService {
         measurementRepository.saveAll(measurements);
         touchPost(device.postId(), now);
         auditService.log("INGEST", "TELEMETRY_BATCH", batch.getId(), null);
+        rulesEngine.evaluateTelemetry(device.tenantId(), device.postId(), measurements);
         return new BatchResponse(batch.getId(), true, false, batch.getMeasurementCount());
     }
 

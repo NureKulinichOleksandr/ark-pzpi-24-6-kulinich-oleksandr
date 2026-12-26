@@ -8,13 +8,18 @@ import org.springframework.data.repository.query.Param;
 import org.chivqsss.domains.Ticket;
 import org.chivqsss.domains.TicketPriority;
 import org.chivqsss.domains.TicketStatus;
+import org.chivqsss.domains.TicketType;
 
+import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
 
 public interface TicketRepository extends JpaRepository<Ticket, UUID> {
 
     Optional<Ticket> findByIdAndTenantId(UUID id, UUID tenantId);
+
+    Optional<Ticket> findFirstByTenantIdAndPostIdAndTypeAndStatusNotInOrderByCreatedAtDesc(
+            UUID tenantId, UUID postId, TicketType type, Collection<TicketStatus> closedStatuses);
 
     /**
      * Пошук заявок із довільними фільтрами (стан, пріоритет, пост).
