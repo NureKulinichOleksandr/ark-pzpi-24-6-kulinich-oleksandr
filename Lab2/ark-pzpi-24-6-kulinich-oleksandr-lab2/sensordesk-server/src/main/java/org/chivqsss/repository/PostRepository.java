@@ -20,6 +20,8 @@ public interface PostRepository extends JpaRepository<Post, UUID> {
 
     Optional<Post> findByIdAndTenantId(UUID id, UUID tenantId);
 
+    Optional<Post> findByTenantIdAndSerialNumber(UUID tenantId, String serialNumber);
+
     Optional<Post> findByDeviceKeyHash(String deviceKeyHash);
 
     boolean existsByTenantIdAndSerialNumber(UUID tenantId, String serialNumber);

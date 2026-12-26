@@ -14,6 +14,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.testcontainers.containers.PostgreSQLContainer;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.UUID;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -42,8 +45,15 @@ public abstract class AbstractIntegrationTest {
 
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
 
+    static final Path BACKUP_DIR;
+
     static {
         POSTGRES.start();
+        try {
+            BACKUP_DIR = Files.createTempDirectory("sensordesk-backups-");
+        } catch (IOException ex) {
+            throw new ExceptionInInitializerError(ex);
+        }
     }
 
     @DynamicPropertySource
@@ -52,6 +62,8 @@ public abstract class AbstractIntegrationTest {
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
         registry.add("spring.flyway.clean-disabled", () -> "false");
+        registry.add("sensordesk.backup.dir", BACKUP_DIR::toString);
+        registry.add("sensordesk.backup.container", POSTGRES::getContainerId);
     }
 
     @Autowired

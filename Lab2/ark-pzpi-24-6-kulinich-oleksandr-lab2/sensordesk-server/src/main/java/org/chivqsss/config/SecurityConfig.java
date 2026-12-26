@@ -60,6 +60,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/telemetry/**").hasRole("DEVICE")
                         .requestMatchers(HttpMethod.POST, "/api/v1/self-tests").hasRole("DEVICE")
                         .requestMatchers("/api/v1/users/**").hasRole("ADMIN")
+                        .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .requestMatchers("/api/v1/audit/**").hasAnyRole("ADMIN", "DISPATCHER")
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex

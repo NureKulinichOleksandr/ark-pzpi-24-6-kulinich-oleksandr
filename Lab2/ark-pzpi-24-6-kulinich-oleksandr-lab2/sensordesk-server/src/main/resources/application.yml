@@ -21,3 +21,6 @@ sensordesk:
     refresh-token-ttl-days: 30
   telemetry:
     max-batch-size: 500
+  backup:
+    dir: ${BACKUP_DIR:./backups}
+    container: ${BACKUP_DB_CONTAINER:sensordesk-db}
