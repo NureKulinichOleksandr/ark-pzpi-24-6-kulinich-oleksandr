@@ -1,6 +1,7 @@
 package org.chivqsss.web.dto;
 
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import org.chivqsss.domains.Visit;
 import org.chivqsss.domains.VisitStatus;
 
@@ -21,6 +22,12 @@ public final class VisitDtos {
             @NotNull UUID technicianId,
             Instant scheduledStart,
             Instant scheduledEnd,
+            String notes,
+            @Size(max = 500) String photoUrl) {
+    }
+
+    public record VisitCompleteRequest(
+            @Size(max = 500) String photoUrl,
             String notes) {
     }
 
@@ -35,6 +42,7 @@ public final class VisitDtos {
             Instant startedAt,
             Instant completedAt,
             String notes,
+            String photoUrl,
             Instant createdAt,
             Instant updatedAt) {
 
@@ -42,7 +50,7 @@ public final class VisitDtos {
             return new VisitResponse(visit.getId(), visit.getTicketId(), visit.getPostId(),
                     visit.getTechnicianId(), visit.getStatus(), visit.getScheduledStart(),
                     visit.getScheduledEnd(), visit.getStartedAt(), visit.getCompletedAt(),
-                    visit.getNotes(), visit.getCreatedAt(), visit.getUpdatedAt());
+                    visit.getNotes(), visit.getPhotoUrl(), visit.getCreatedAt(), visit.getUpdatedAt());
         }
     }
 }

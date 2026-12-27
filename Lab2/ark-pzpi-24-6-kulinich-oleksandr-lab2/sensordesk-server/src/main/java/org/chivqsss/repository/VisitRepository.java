@@ -15,6 +15,8 @@ public interface VisitRepository extends JpaRepository<Visit, UUID> {
 
     List<Visit> findByTicketId(UUID ticketId);
 
+    Optional<Visit> findFirstByTenantIdAndTicketIdOrderByCreatedAtDesc(UUID tenantId, UUID ticketId);
+
     Page<Visit> findAllByTenantId(UUID tenantId, Pageable pageable);
 
     Page<Visit> findAllByTenantIdAndTechnicianId(UUID tenantId, UUID technicianId, Pageable pageable);

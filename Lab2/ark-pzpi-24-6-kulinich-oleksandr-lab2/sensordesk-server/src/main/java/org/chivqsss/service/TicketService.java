@@ -60,14 +60,17 @@ public class TicketService {
     private final UserRepository userRepository;
     private final SecurityUtils securityUtils;
     private final AuditService auditService;
+    private final RecoveryVerificationService recoveryVerificationService;
 
     public TicketService(TicketRepository ticketRepository, PostRepository postRepository,
-                         UserRepository userRepository, SecurityUtils securityUtils, AuditService auditService) {
+                         UserRepository userRepository, SecurityUtils securityUtils, AuditService auditService,
+                         RecoveryVerificationService recoveryVerificationService) {
         this.ticketRepository = ticketRepository;
         this.postRepository = postRepository;
         this.userRepository = userRepository;
         this.securityUtils = securityUtils;
         this.auditService = auditService;
+        this.recoveryVerificationService = recoveryVerificationService;
     }
 
     @Transactional(readOnly = true)
@@ -148,13 +151,25 @@ public class TicketService {
         return TicketResponse.from(saved);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = ApiException.class)
     public TicketResponse changeStatus(UUID id, TicketStatus target) {
         Ticket ticket = requireTicket(id);
         TicketStatus current = ticket.getStatus();
         Set<TicketStatus> allowed = TRANSITIONS.getOrDefault(current, EnumSet.noneOf(TicketStatus.class));
         if (!allowed.contains(target)) {
             throw new ApiException(ErrorCode.CONFLICT, "ticket.invalidTransition", current, target);
+        }
+        if (target == TicketStatus.DONE) {
+            RecoveryVerificationService.VerificationResult verification = recoveryVerificationService.verify(ticket);
+            if (!verification.verified()) {
+                ticket.setStatus(TicketStatus.IN_PROGRESS);
+                ticket.setUpdatedAt(Instant.now());
+                Ticket saved = ticketRepository.save(ticket);
+                auditService.log("STATUS", "TICKET", saved.getId(),
+                        "{\"to\":\"IN_PROGRESS\",\"reason\":\"verification_failed\",\"reasons\":\""
+                                + String.join(",", verification.reasons()) + "\"}");
+                throw new ApiException(ErrorCode.CONFLICT, "ticket.verificationFailed");
+            }
         }
         ticket.setStatus(target);
         ticket.setUpdatedAt(Instant.now());

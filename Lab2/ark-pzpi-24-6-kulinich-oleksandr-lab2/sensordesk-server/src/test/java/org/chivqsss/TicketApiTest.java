@@ -56,12 +56,15 @@ class TicketApiTest extends AbstractIntegrationTest {
         changeStatus(token, id, "SCHEDULED", 200);
         changeStatus(token, id, "IN_PROGRESS", 200);
         changeStatus(token, id, "AWAITING_VERIFICATION", 200);
+        // без перевірки відновлення DONE не ставиться — заявка повертається в IN_PROGRESS
         mockMvc.perform(post("/api/v1/tickets/" + id + "/status")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of("status", "DONE"))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.closedAt").exists());
+                .andExpect(status().isConflict());
+        mockMvc.perform(get("/api/v1/tickets/" + id)
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(jsonPath("$.status").value("IN_PROGRESS"));
     }
 
     @Test

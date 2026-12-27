@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.chivqsss.service.VisitService;
 import org.chivqsss.web.dto.PageResponse;
+import org.chivqsss.web.dto.VisitDtos.VisitCompleteRequest;
 import org.chivqsss.web.dto.VisitDtos.VisitRequest;
 import org.chivqsss.web.dto.VisitDtos.VisitResponse;
 
@@ -66,9 +67,10 @@ public class VisitController {
 
     @PostMapping("/{id}/complete")
     @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'TECHNICIAN')")
-    @Operation(summary = "Завершити візит")
-    public VisitResponse complete(@PathVariable UUID id) {
-        return visitService.complete(id);
+    @Operation(summary = "Завершити візит (необов'язково з фото-підтвердженням)")
+    public VisitResponse complete(@PathVariable UUID id,
+                                  @Valid @RequestBody(required = false) VisitCompleteRequest request) {
+        return visitService.complete(id, request);
     }
 
     @PutMapping("/{id}")

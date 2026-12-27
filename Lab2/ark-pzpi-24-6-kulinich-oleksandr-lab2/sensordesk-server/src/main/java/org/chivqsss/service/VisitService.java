@@ -16,6 +16,7 @@ import org.chivqsss.repository.VisitRepository;
 import org.chivqsss.security.AuthPrincipal;
 import org.chivqsss.security.SecurityUtils;
 import org.chivqsss.web.dto.PageResponse;
+import org.chivqsss.web.dto.VisitDtos.VisitCompleteRequest;
 import org.chivqsss.web.dto.VisitDtos.VisitRequest;
 import org.chivqsss.web.dto.VisitDtos.VisitResponse;
 
@@ -82,6 +83,7 @@ public class VisitService {
         visit.setScheduledStart(request.scheduledStart());
         visit.setScheduledEnd(request.scheduledEnd());
         visit.setNotes(request.notes());
+        visit.setPhotoUrl(request.photoUrl());
         visit.setCreatedAt(now);
         visit.setUpdatedAt(now);
         Visit saved = visitRepository.save(visit);
@@ -102,9 +104,17 @@ public class VisitService {
     }
 
     @Transactional
-    public VisitResponse complete(UUID id) {
+    public VisitResponse complete(UUID id, VisitCompleteRequest request) {
         Visit visit = requireAccessibleVisit(id);
         requireTransition(visit, VisitStatus.COMPLETED);
+        if (request != null) {
+            if (request.photoUrl() != null && !request.photoUrl().isBlank()) {
+                visit.setPhotoUrl(request.photoUrl().trim());
+            }
+            if (request.notes() != null) {
+                visit.setNotes(request.notes());
+            }
+        }
         visit.setStatus(VisitStatus.COMPLETED);
         visit.setCompletedAt(Instant.now());
         visit.setUpdatedAt(Instant.now());
@@ -119,6 +129,7 @@ public class VisitService {
         visit.setScheduledStart(request.scheduledStart());
         visit.setScheduledEnd(request.scheduledEnd());
         visit.setNotes(request.notes());
+        visit.setPhotoUrl(request.photoUrl());
         visit.setUpdatedAt(Instant.now());
         Visit saved = visitRepository.save(visit);
         auditService.log("UPDATE", "VISIT", saved.getId(), null);
