@@ -19,13 +19,16 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.chivqsss.domains.TicketPriority;
 import org.chivqsss.domains.TicketStatus;
+import org.chivqsss.service.AssignmentSuggestionService;
 import org.chivqsss.service.TicketService;
 import org.chivqsss.web.dto.PageResponse;
+import org.chivqsss.web.dto.TicketDtos.AssigneeSuggestion;
 import org.chivqsss.web.dto.TicketDtos.AssignRequest;
 import org.chivqsss.web.dto.TicketDtos.StatusRequest;
 import org.chivqsss.web.dto.TicketDtos.TicketRequest;
 import org.chivqsss.web.dto.TicketDtos.TicketResponse;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -37,9 +40,12 @@ import java.util.UUID;
 public class TicketController {
 
     private final TicketService ticketService;
+    private final AssignmentSuggestionService assignmentSuggestionService;
 
-    public TicketController(TicketService ticketService) {
+    public TicketController(TicketService ticketService,
+                            AssignmentSuggestionService assignmentSuggestionService) {
         this.ticketService = ticketService;
+        this.assignmentSuggestionService = assignmentSuggestionService;
     }
 
     @GetMapping
@@ -55,6 +61,13 @@ public class TicketController {
     @Operation(summary = "Отримати заявку")
     public TicketResponse get(@PathVariable UUID id) {
         return ticketService.get(id);
+    }
+
+    @GetMapping("/{id}/suggest-assignee")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
+    @Operation(summary = "Рекомендовані техніки для заявки (завантаження та сервісні вікна)")
+    public List<AssigneeSuggestion> suggestAssignee(@PathVariable UUID id) {
+        return assignmentSuggestionService.suggest(id);
     }
 
     @PostMapping

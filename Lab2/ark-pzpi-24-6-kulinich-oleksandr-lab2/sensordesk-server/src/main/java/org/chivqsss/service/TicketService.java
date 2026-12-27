@@ -142,6 +142,9 @@ public class TicketService {
             throw new ApiException(ErrorCode.CONFLICT, "ticket.alreadyAssigned");
         }
         ticket.setAssigneeId(technician.getId());
+        if (ticket.getFirstResponseAt() == null) {
+            ticket.setFirstResponseAt(Instant.now());
+        }
         if (ticket.getStatus() == TicketStatus.NEW) {
             ticket.setStatus(TicketStatus.ASSIGNED);
         }

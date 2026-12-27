@@ -4,6 +4,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+import org.chivqsss.domains.SlaStatus;
 import org.chivqsss.domains.Ticket;
 import org.chivqsss.domains.TicketPriority;
 import org.chivqsss.domains.TicketStatus;
@@ -48,6 +49,8 @@ public final class TicketDtos {
             UUID assigneeId,
             Integer targetResponseMinutes,
             Instant dueAt,
+            Instant firstResponseAt,
+            SlaStatus slaStatus,
             Instant createdAt,
             Instant updatedAt,
             Instant closedAt) {
@@ -56,8 +59,31 @@ public final class TicketDtos {
             return new TicketResponse(ticket.getId(), ticket.getPostId(), ticket.getSiteId(),
                     ticket.getType(), ticket.getStatus(), ticket.getPriority(), ticket.getTitle(),
                     ticket.getDescription(), ticket.getCreatedBy(), ticket.getAssigneeId(),
-                    ticket.getTargetResponseMinutes(), ticket.getDueAt(), ticket.getCreatedAt(),
-                    ticket.getUpdatedAt(), ticket.getClosedAt());
+                    ticket.getTargetResponseMinutes(), ticket.getDueAt(), ticket.getFirstResponseAt(),
+                    slaStatus(ticket), ticket.getCreatedAt(), ticket.getUpdatedAt(), ticket.getClosedAt());
         }
+
+        private static SlaStatus slaStatus(Ticket ticket) {
+            if (ticket.getFirstResponseAt() != null) {
+                if (ticket.getDueAt() == null || !ticket.getFirstResponseAt().isAfter(ticket.getDueAt())) {
+                    return SlaStatus.MET;
+                }
+                return SlaStatus.BREACHED;
+            }
+            if (ticket.getDueAt() != null && Instant.now().isAfter(ticket.getDueAt())) {
+                return SlaStatus.BREACHED;
+            }
+            return SlaStatus.PENDING;
+        }
+    }
+
+    public record AssigneeSuggestion(
+            UUID technicianId,
+            String fullName,
+            int score,
+            long activeVisits,
+            long windowConflicts,
+            Instant windowStart,
+            Instant windowEnd) {
     }
 }

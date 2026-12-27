@@ -36,6 +36,9 @@ public final class AdminDtos {
                                int posts, int instructions, int users) {
     }
 
+    public record AggregateRecalcResponse(LocalDate date, int posts) {
+    }
+
     public record ExchangeBundle(
             Integer version,
             Instant exportedAt,

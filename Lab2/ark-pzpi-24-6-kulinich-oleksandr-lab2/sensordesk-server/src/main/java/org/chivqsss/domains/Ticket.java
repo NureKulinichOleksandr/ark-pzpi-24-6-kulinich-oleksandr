@@ -69,6 +69,9 @@ public class Ticket {
     @Column(name = "closed_at")
     private Instant closedAt;
 
+    @Column(name = "first_response_at")
+    private Instant firstResponseAt;
+
     public UUID getId() {
         return id;
     }
@@ -195,5 +198,13 @@ public class Ticket {
 
     public void setClosedAt(Instant closedAt) {
         this.closedAt = closedAt;
+    }
+
+    public Instant getFirstResponseAt() {
+        return firstResponseAt;
+    }
+
+    public void setFirstResponseAt(Instant firstResponseAt) {
+        this.firstResponseAt = firstResponseAt;
     }
 }

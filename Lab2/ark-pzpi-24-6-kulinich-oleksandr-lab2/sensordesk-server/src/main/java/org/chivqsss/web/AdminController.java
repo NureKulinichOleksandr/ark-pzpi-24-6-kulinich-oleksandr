@@ -21,13 +21,17 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import org.chivqsss.service.AdminExchangeService;
+import org.chivqsss.service.AggregateService;
 import org.chivqsss.service.BackupService;
+import org.chivqsss.web.dto.AdminDtos.AggregateRecalcResponse;
 import org.chivqsss.web.dto.AdminDtos.BackupResponse;
 import org.chivqsss.web.dto.AdminDtos.ExchangeBundle;
 import org.chivqsss.web.dto.AdminDtos.ImportResult;
 import org.chivqsss.web.dto.AdminDtos.RestoreResponse;
 
 import java.io.IOException;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 
 /**
@@ -41,10 +45,13 @@ public class AdminController {
 
     private final BackupService backupService;
     private final AdminExchangeService exchangeService;
+    private final AggregateService aggregateService;
 
-    public AdminController(BackupService backupService, AdminExchangeService exchangeService) {
+    public AdminController(BackupService backupService, AdminExchangeService exchangeService,
+                           AggregateService aggregateService) {
         this.backupService = backupService;
         this.exchangeService = exchangeService;
+        this.aggregateService = aggregateService;
     }
 
     @PostMapping("/backups")
@@ -106,5 +113,13 @@ public class AdminController {
     @Operation(summary = "Імпорт даних і налаштувань замовника (ZIP з CSV)")
     public ImportResult importCsv(@RequestPart("file") MultipartFile file) throws IOException {
         return exchangeService.importCsvZip(file.getBytes());
+    }
+
+    @PostMapping("/aggregates/recalculate")
+    @Operation(summary = "Перерахувати добові агрегати телеметрії за добу (UTC)")
+    public AggregateRecalcResponse recalculateAggregates(@RequestParam(required = false) LocalDate date) {
+        LocalDate target = date == null ? LocalDate.now(ZoneOffset.UTC).minusDays(1) : date;
+        int posts = aggregateService.recalculate(target);
+        return new AggregateRecalcResponse(target, posts);
     }
 }
