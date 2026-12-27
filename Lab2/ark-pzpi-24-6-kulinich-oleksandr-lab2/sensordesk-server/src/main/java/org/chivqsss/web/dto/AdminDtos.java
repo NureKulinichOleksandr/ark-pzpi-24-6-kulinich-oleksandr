@@ -10,6 +10,8 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import org.chivqsss.domains.Criticality;
 import org.chivqsss.domains.Role;
+import org.chivqsss.domains.TicketPriority;
+import org.chivqsss.domains.TicketType;
 import org.chivqsss.domains.UnitSystem;
 
 import java.math.BigDecimal;
@@ -17,6 +19,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.Map;
 
 /**
  * DTO функцій адміністрування: резервне копіювання та експорт/імпорт даних.
@@ -37,6 +40,14 @@ public final class AdminDtos {
     }
 
     public record AggregateRecalcResponse(LocalDate date, int posts) {
+    }
+
+    public record RuleSettings(
+            Map<TicketType, Map<Criticality, TicketPriority>> priorities,
+            Map<TicketPriority, Integer> responseMinutes) {
+    }
+
+    public record RetentionResult(int auditEntriesDeleted, int usersAnonymized) {
     }
 
     public record ExchangeBundle(

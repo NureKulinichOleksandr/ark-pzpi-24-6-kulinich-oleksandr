@@ -10,7 +10,9 @@ import org.chivqsss.domains.TicketPriority;
 import org.chivqsss.domains.TicketStatus;
 import org.chivqsss.domains.TicketType;
 
+import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -20,6 +22,12 @@ public interface TicketRepository extends JpaRepository<Ticket, UUID> {
 
     Optional<Ticket> findFirstByTenantIdAndPostIdAndTypeAndStatusNotInOrderByCreatedAtDesc(
             UUID tenantId, UUID postId, TicketType type, Collection<TicketStatus> closedStatuses);
+
+    List<Ticket> findAllByTenantIdAndCreatedAtBetween(UUID tenantId, Instant from, Instant to);
+
+    List<Ticket> findAllByTenantIdAndCreatedBy(UUID tenantId, UUID createdBy);
+
+    List<Ticket> findAllByTenantIdAndAssigneeId(UUID tenantId, UUID assigneeId);
 
     /**
      * Пошук заявок із довільними фільтрами (стан, пріоритет, пост).

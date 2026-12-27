@@ -19,12 +19,14 @@ import org.chivqsss.repository.PostRepository;
 import org.chivqsss.repository.SiteRepository;
 import org.chivqsss.repository.ThresholdProfileRepository;
 import org.chivqsss.repository.TicketRepository;
+import org.chivqsss.web.dto.AdminDtos.RuleSettings;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -50,15 +52,18 @@ public class RulesEngine {
     private final ThresholdProfileRepository thresholdProfileRepository;
     private final TicketRepository ticketRepository;
     private final AuditService auditService;
+    private final BusinessSettingsService settingsService;
 
     public RulesEngine(PostRepository postRepository, SiteRepository siteRepository,
                        ThresholdProfileRepository thresholdProfileRepository,
-                       TicketRepository ticketRepository, AuditService auditService) {
+                       TicketRepository ticketRepository, AuditService auditService,
+                       BusinessSettingsService settingsService) {
         this.postRepository = postRepository;
         this.siteRepository = siteRepository;
         this.thresholdProfileRepository = thresholdProfileRepository;
         this.ticketRepository = ticketRepository;
         this.auditService = auditService;
+        this.settingsService = settingsService;
     }
 
     /**
@@ -79,6 +84,7 @@ public class RulesEngine {
         }
         ThresholdProfile profile = profileOpt.get();
         Site site = siteRepository.findByIdAndTenantId(post.getSiteId(), tenantId).orElse(null);
+        RuleSettings settings = settingsService.forTenant(tenantId);
         Instant now = Instant.now();
 
         // Беремо перше порушення кожного типу в пакеті
@@ -109,7 +115,7 @@ public class RulesEngine {
                         + profile.getVoltageMinV().toPlainString() + " В";
                 default -> "";
             };
-            tickets.add(ensureOpenTicket(post, site, type, title(post, type), description, now));
+            tickets.add(ensureOpenTicket(post, site, type, title(post, type), description, now, settings));
         }
         return tickets;
     }
@@ -123,7 +129,8 @@ public class RulesEngine {
     @Transactional
     public void checkOfflinePosts() {
         Instant now = Instant.now();
-        // TODO: прибрати N+1 (профіль і об'єкт тягнуться в циклі) та винести інтервал у application.yml
+        Map<UUID, RuleSettings> settingsByTenant = new HashMap<>();
+        // TODO: прибрати N+1 (профіль і об'єкт тягнуться в циклі)
         for (Post post : postRepository.findAllByStatus(PostStatus.ACTIVE)) {
             if (post.getThresholdProfileId() == null) {
                 continue;
@@ -145,12 +152,14 @@ public class RulesEngine {
             Site site = siteRepository.findById(post.getSiteId()).orElse(null);
             String description = "Пост " + post.getSerialNumber() + ": немає телеметрії з " + lastActivity
                     + " (порог " + offlineMinutes + " хв)";
-            ensureOpenTicket(post, site, TicketType.OFFLINE, title(post, TicketType.OFFLINE), description, now);
+            RuleSettings settings = settingsByTenant.computeIfAbsent(post.getTenantId(), settingsService::forTenant);
+            ensureOpenTicket(post, site, TicketType.OFFLINE, title(post, TicketType.OFFLINE), description, now,
+                    settings);
         }
     }
 
     private Ticket ensureOpenTicket(Post post, Site site, TicketType type, String title,
-                                    String description, Instant now) {
+                                    String description, Instant now, RuleSettings settings) {
         // Дедуплікація: відкрита заявка (пост, тип) вже є то повертаємо її, нову не створюємо
         Optional<Ticket> existing = ticketRepository
                 .findFirstByTenantIdAndPostIdAndTypeAndStatusNotInOrderByCreatedAtDesc(
@@ -159,8 +168,8 @@ public class RulesEngine {
             return existing.get();
         }
         Criticality criticality = site != null ? site.getCriticality() : Criticality.MEDIUM;
-        TicketPriority priority = resolvePriority(criticality, type);
-        int responseMinutes = targetResponseMinutes(priority);
+        TicketPriority priority = BusinessSettingsService.priorityFor(settings, criticality, type);
+        int responseMinutes = BusinessSettingsService.responseMinutesFor(settings, priority);
 
         Ticket ticket = new Ticket();
         ticket.setId(UUID.randomUUID());
@@ -189,44 +198,6 @@ public class RulesEngine {
             case UNDERVOLTAGE -> "Знижена напруга поста " + post.getSerialNumber();
             case OFFLINE -> "Пост " + post.getSerialNumber() + " недоступний";
             case MANUAL -> "Заявка на пост " + post.getSerialNumber();
-        };
-    }
-
-    /**
-     * Матриця пріоритету: критичність об'єкта × тип відмови
-     */
-    // TODO: винести матрицю в конфіг/адмін-API, щоб замовник міг її налаштовувати
-    private static TicketPriority resolvePriority(Criticality criticality, TicketType type) {
-        return switch (type) {
-            case OFFLINE -> switch (criticality) {
-                case LOW -> TicketPriority.MEDIUM;
-                case MEDIUM -> TicketPriority.HIGH;
-                case HIGH, CRITICAL -> TicketPriority.CRITICAL;
-            };
-            case OVERHEAT -> switch (criticality) {
-                case LOW, MEDIUM -> TicketPriority.MEDIUM;
-                case HIGH -> TicketPriority.HIGH;
-                case CRITICAL -> TicketPriority.CRITICAL;
-            };
-            case UNDERVOLTAGE -> switch (criticality) {
-                case LOW -> TicketPriority.LOW;
-                case MEDIUM -> TicketPriority.MEDIUM;
-                case HIGH, CRITICAL -> TicketPriority.HIGH;
-            };
-            case MANUAL -> TicketPriority.MEDIUM;
-        };
-    }
-
-    /**
-     * Цільовий час реакції (хвилини) для кожного пріоритету
-     */
-    // TODO: перенести у налаштування (AppProperties), разом із матрицею пріоритетів
-    private static int targetResponseMinutes(TicketPriority priority) {
-        return switch (priority) {
-            case CRITICAL -> 15;
-            case HIGH -> 60;
-            case MEDIUM -> 240;
-            case LOW -> 480;
         };
     }
 }

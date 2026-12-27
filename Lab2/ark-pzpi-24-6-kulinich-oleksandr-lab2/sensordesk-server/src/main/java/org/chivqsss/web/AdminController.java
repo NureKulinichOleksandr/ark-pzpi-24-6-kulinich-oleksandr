@@ -13,6 +13,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -23,11 +24,15 @@ import org.springframework.web.multipart.MultipartFile;
 import org.chivqsss.service.AdminExchangeService;
 import org.chivqsss.service.AggregateService;
 import org.chivqsss.service.BackupService;
+import org.chivqsss.service.BusinessSettingsService;
+import org.chivqsss.service.RetentionService;
 import org.chivqsss.web.dto.AdminDtos.AggregateRecalcResponse;
 import org.chivqsss.web.dto.AdminDtos.BackupResponse;
 import org.chivqsss.web.dto.AdminDtos.ExchangeBundle;
 import org.chivqsss.web.dto.AdminDtos.ImportResult;
 import org.chivqsss.web.dto.AdminDtos.RestoreResponse;
+import org.chivqsss.web.dto.AdminDtos.RetentionResult;
+import org.chivqsss.web.dto.AdminDtos.RuleSettings;
 
 import java.io.IOException;
 import java.time.LocalDate;
@@ -46,12 +51,17 @@ public class AdminController {
     private final BackupService backupService;
     private final AdminExchangeService exchangeService;
     private final AggregateService aggregateService;
+    private final BusinessSettingsService businessSettingsService;
+    private final RetentionService retentionService;
 
     public AdminController(BackupService backupService, AdminExchangeService exchangeService,
-                           AggregateService aggregateService) {
+                           AggregateService aggregateService, BusinessSettingsService businessSettingsService,
+                           RetentionService retentionService) {
         this.backupService = backupService;
         this.exchangeService = exchangeService;
         this.aggregateService = aggregateService;
+        this.businessSettingsService = businessSettingsService;
+        this.retentionService = retentionService;
     }
 
     @PostMapping("/backups")
@@ -121,5 +131,23 @@ public class AdminController {
         LocalDate target = date == null ? LocalDate.now(ZoneOffset.UTC).minusDays(1) : date;
         int posts = aggregateService.recalculate(target);
         return new AggregateRecalcResponse(target, posts);
+    }
+
+    @GetMapping("/settings/rules")
+    @Operation(summary = "Поточні налаштування бізнес-логіки (матриця пріоритетів, цільовий час реакції)")
+    public RuleSettings getRuleSettings() {
+        return businessSettingsService.getCurrent();
+    }
+
+    @PutMapping("/settings/rules")
+    @Operation(summary = "Оновити налаштування бізнес-логіки")
+    public RuleSettings updateRuleSettings(@RequestBody RuleSettings request) {
+        return businessSettingsService.update(request);
+    }
+
+    @PostMapping("/retention/run")
+    @Operation(summary = "Виконати політику зберігання персональних даних (аудит, вимкнені користувачі)")
+    public RetentionResult runRetention() {
+        return retentionService.run();
     }
 }

@@ -64,16 +64,7 @@ public final class TicketDtos {
         }
 
         private static SlaStatus slaStatus(Ticket ticket) {
-            if (ticket.getFirstResponseAt() != null) {
-                if (ticket.getDueAt() == null || !ticket.getFirstResponseAt().isAfter(ticket.getDueAt())) {
-                    return SlaStatus.MET;
-                }
-                return SlaStatus.BREACHED;
-            }
-            if (ticket.getDueAt() != null && Instant.now().isAfter(ticket.getDueAt())) {
-                return SlaStatus.BREACHED;
-            }
-            return SlaStatus.PENDING;
+            return SlaStatus.evaluate(ticket.getDueAt(), ticket.getFirstResponseAt(), Instant.now());
         }
     }
 

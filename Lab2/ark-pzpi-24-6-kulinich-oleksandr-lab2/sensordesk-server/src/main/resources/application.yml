@@ -24,3 +24,13 @@ sensordesk:
   backup:
     dir: ${BACKUP_DIR:./backups}
     container: ${BACKUP_DB_CONTAINER:sensordesk-db}
+    cron: "0 0 3 * * *"
+  rules:
+    offline-check-interval-ms: 60000
+    offline-check-initial-delay-ms: 60000
+  aggregates:
+    cron: "0 10 0 * * *"
+  retention:
+    audit-days: 365
+    anonymize-disabled-user-days: 365
+    cron: "0 30 2 * * *"

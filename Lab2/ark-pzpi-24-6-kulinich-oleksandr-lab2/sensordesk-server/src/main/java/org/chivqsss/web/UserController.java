@@ -15,8 +15,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.chivqsss.service.UserDataExportService;
 import org.chivqsss.service.UserService;
 import org.chivqsss.web.dto.AuthDtos.UserResponse;
+import org.chivqsss.web.dto.GdprDtos.UserDataExport;
 import org.chivqsss.web.dto.PageResponse;
 import org.chivqsss.web.dto.UserDtos.UserRequest;
 
@@ -31,9 +33,11 @@ import java.util.UUID;
 public class UserController {
 
     private final UserService userService;
+    private final UserDataExportService userDataExportService;
 
-    public UserController(UserService userService) {
+    public UserController(UserService userService, UserDataExportService userDataExportService) {
         this.userService = userService;
+        this.userDataExportService = userDataExportService;
     }
 
     @GetMapping
@@ -46,6 +50,12 @@ public class UserController {
     @Operation(summary = "Отримати користувача")
     public UserResponse get(@PathVariable UUID id) {
         return userService.get(id);
+    }
+
+    @GetMapping("/{id}/export")
+    @Operation(summary = "Експорт персональних даних користувача (GDPR)")
+    public UserDataExport export(@PathVariable UUID id) {
+        return userDataExportService.export(id);
     }
 
     @PostMapping
