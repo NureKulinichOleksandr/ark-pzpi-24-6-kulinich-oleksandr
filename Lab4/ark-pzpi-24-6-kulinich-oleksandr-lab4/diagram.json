@@ -1,0 +1,130 @@
+{
+  "version": 1,
+  "author": "Kulinich Oleksandr",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "board-esp32-devkit-v1",
+      "id": "esp",
+      "top": 0,
+      "left": 0,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-ntc-temperature-sensor",
+      "id": "ntc1",
+      "top": 40,
+      "left": 320,
+      "attrs": {
+        "temperature": "25"
+      }
+    },
+    {
+      "type": "wokwi-potentiometer",
+      "id": "pot1",
+      "top": 210,
+      "left": 320,
+      "attrs": {
+        "value": "825"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led1",
+      "top": 330,
+      "left": 330,
+      "attrs": {
+        "color": "green"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r1",
+      "top": 360,
+      "left": 180,
+      "attrs": {
+        "resistance": "220"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn1",
+      "top": 420,
+      "left": 310,
+      "attrs": {
+        "color": "green",
+        "label": "SELFTEST",
+        "bounce": "0"
+      }
+    }
+  ],
+  "connections": [
+    [
+      "ntc1:VCC",
+      "esp:3V3",
+      "red",
+      []
+    ],
+    [
+      "ntc1:GND",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "ntc1:OUT",
+      "esp:D34",
+      "orange",
+      []
+    ],
+    [
+      "pot1:VCC",
+      "esp:3V3",
+      "red",
+      []
+    ],
+    [
+      "pot1:GND",
+      "esp:GND.2",
+      "black",
+      []
+    ],
+    [
+      "pot1:SIG",
+      "esp:D35",
+      "orange",
+      []
+    ],
+    [
+      "esp:D4",
+      "r1:1",
+      "green",
+      []
+    ],
+    [
+      "r1:2",
+      "led1:A",
+      "green",
+      []
+    ],
+    [
+      "led1:C",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "esp:D5",
+      "btn1:1.l",
+      "blue",
+      []
+    ],
+    [
+      "btn1:2.l",
+      "esp:GND.2",
+      "black",
+      []
+    ]
+  ],
+  "dependencies": {}
+}
