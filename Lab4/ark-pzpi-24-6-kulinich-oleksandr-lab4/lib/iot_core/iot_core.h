@@ -41,7 +41,7 @@ bool isUuidFormat(const std::string& value);
 struct Settings {
     std::string wifiSsid = "Wokwi-GUEST";
     std::string wifiPassword;
-    std::string serverUrl = "http://host.wokwi.internal:8080";
+    std::string serverUrl = "https://fkilc-213-109-140-11.run.pinggy-free.link";
     std::string deviceKey = "sensordesk-demo-key-001";
     std::string deviceName = "SensorDesk-Post-01";
     std::string bleName = "SensorDesk-Post-01";

@@ -1,0 +1,50 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: sensordesk-db
+    environment:
+      POSTGRES_DB: sensordesk
+      POSTGRES_USER: sensordesk
+      POSTGRES_PASSWORD: sensordesk
+    volumes:
+      - sensordesk-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sensordesk -d sensordesk"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: sensordesk-app
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/sensordesk
+      DB_USERNAME: sensordesk
+      DB_PASSWORD: sensordesk
+      JWT_SECRET: ${JWT_SECRET:-glJrU12Vb1Y2HbezOnMzrS79puHmBS66c+0GX2dndExgSZRDEWkXnRinXp2GlI//oEFDBUMXLGoawMSv5FPY4w==}
+      BACKUP_DIR: /app/backups
+      BACKUP_DB_CONTAINER: sensordesk-db
+      LLM_API_URL: ${LLM_API_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+    ports:
+      - "8080:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./backups:/app/backups
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    restart: unless-stopped
+
+volumes:
+  sensordesk-pgdata:
