@@ -11,10 +11,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param rules      параметри рушія правил
  * @param aggregates розклад перерахунку добових агрегатів
  * @param retention  строки зберігання персональних даних (GDPR)
+ * @param llm        параметри інтеграції з LLM (OpenAI-сумісний API)
  */
 @ConfigurationProperties(prefix = "sensordesk")
 public record AppProperties(Jwt jwt, Telemetry telemetry, Backup backup,
-                            Rules rules, Aggregates aggregates, Retention retention) {
+                            Rules rules, Aggregates aggregates, Retention retention, Llm llm) {
 
     public record Jwt(String secret, long accessTokenTtlMinutes, long refreshTokenTtlDays) {
     }
@@ -32,5 +33,8 @@ public record AppProperties(Jwt jwt, Telemetry telemetry, Backup backup,
     }
 
     public record Retention(int auditDays, int anonymizeDisabledUserDays, String cron) {
+    }
+
+    public record Llm(String url, String apiKey, String model) {
     }
 }

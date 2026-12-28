@@ -61,16 +61,19 @@ public class TicketService {
     private final SecurityUtils securityUtils;
     private final AuditService auditService;
     private final RecoveryVerificationService recoveryVerificationService;
+    private final NotificationService notificationService;
 
     public TicketService(TicketRepository ticketRepository, PostRepository postRepository,
                          UserRepository userRepository, SecurityUtils securityUtils, AuditService auditService,
-                         RecoveryVerificationService recoveryVerificationService) {
+                         RecoveryVerificationService recoveryVerificationService,
+                         NotificationService notificationService) {
         this.ticketRepository = ticketRepository;
         this.postRepository = postRepository;
         this.userRepository = userRepository;
         this.securityUtils = securityUtils;
         this.auditService = auditService;
         this.recoveryVerificationService = recoveryVerificationService;
+        this.notificationService = notificationService;
     }
 
     @Transactional(readOnly = true)
@@ -151,6 +154,8 @@ public class TicketService {
         ticket.setUpdatedAt(Instant.now());
         Ticket saved = ticketRepository.save(ticket);
         auditService.log("ASSIGN", "TICKET", saved.getId(), null);
+        notificationService.notifyUser(tenantId, technician.getId(), "TICKET_ASSIGNED",
+                "Вас призначено на заявку: " + saved.getTitle(), saved.getDescription(), "TICKET", saved.getId());
         return TicketResponse.from(saved);
     }
 
@@ -171,6 +176,11 @@ public class TicketService {
                 auditService.log("STATUS", "TICKET", saved.getId(),
                         "{\"to\":\"IN_PROGRESS\",\"reason\":\"verification_failed\",\"reasons\":\""
                                 + String.join(",", verification.reasons()) + "\"}");
+                if (ticket.getAssigneeId() != null) {
+                    notificationService.notifyUser(ticket.getTenantId(), ticket.getAssigneeId(),
+                            "VERIFICATION_FAILED", "Перевірка відновлення не пройдена: " + ticket.getTitle(),
+                            String.join(", ", verification.reasons()), "TICKET", saved.getId());
+                }
                 throw new ApiException(ErrorCode.CONFLICT, "ticket.verificationFailed");
             }
         }

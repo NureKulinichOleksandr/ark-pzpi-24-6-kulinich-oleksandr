@@ -8,7 +8,9 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+import org.chivqsss.domains.CertificateType;
 import org.chivqsss.domains.Criticality;
+import org.chivqsss.domains.ManagedCertificate;
 import org.chivqsss.domains.Role;
 import org.chivqsss.domains.TicketPriority;
 import org.chivqsss.domains.TicketType;
@@ -20,6 +22,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * DTO функцій адміністрування: резервне копіювання та експорт/імпорт даних.
@@ -48,6 +51,33 @@ public final class AdminDtos {
     }
 
     public record RetentionResult(int auditEntriesDeleted, int usersAnonymized) {
+    }
+
+    public record CertificateRequest(
+            @NotBlank @Size(max = 150) String name,
+            @NotNull CertificateType type,
+            @Size(max = 300) String subject,
+            @Size(max = 128) String fingerprint,
+            Instant validFrom,
+            Instant validTo) {
+    }
+
+    public record CertificateResponse(
+            UUID id,
+            String name,
+            CertificateType type,
+            String subject,
+            String fingerprint,
+            Instant validFrom,
+            Instant validTo,
+            boolean active,
+            Instant createdAt) {
+
+        public static CertificateResponse from(ManagedCertificate certificate) {
+            return new CertificateResponse(certificate.getId(), certificate.getName(), certificate.getType(),
+                    certificate.getSubject(), certificate.getFingerprint(), certificate.getValidFrom(),
+                    certificate.getValidTo(), certificate.isActive(), certificate.getCreatedAt());
+        }
     }
 
     public record ExchangeBundle(

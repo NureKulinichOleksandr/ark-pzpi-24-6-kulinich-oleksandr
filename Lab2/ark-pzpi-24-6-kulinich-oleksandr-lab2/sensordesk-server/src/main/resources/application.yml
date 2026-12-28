@@ -34,3 +34,7 @@ sensordesk:
     audit-days: 365
     anonymize-disabled-user-days: 365
     cron: "0 30 2 * * *"
+  llm:
+    url: "${LLM_API_URL:}"
+    api-key: "${LLM_API_KEY:}"
+    model: "${LLM_MODEL:gpt-4o-mini}"

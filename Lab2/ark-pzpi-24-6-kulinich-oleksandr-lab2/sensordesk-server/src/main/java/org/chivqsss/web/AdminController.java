@@ -10,6 +10,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -25,9 +26,12 @@ import org.chivqsss.service.AdminExchangeService;
 import org.chivqsss.service.AggregateService;
 import org.chivqsss.service.BackupService;
 import org.chivqsss.service.BusinessSettingsService;
+import org.chivqsss.service.CertificateService;
 import org.chivqsss.service.RetentionService;
 import org.chivqsss.web.dto.AdminDtos.AggregateRecalcResponse;
 import org.chivqsss.web.dto.AdminDtos.BackupResponse;
+import org.chivqsss.web.dto.AdminDtos.CertificateRequest;
+import org.chivqsss.web.dto.AdminDtos.CertificateResponse;
 import org.chivqsss.web.dto.AdminDtos.ExchangeBundle;
 import org.chivqsss.web.dto.AdminDtos.ImportResult;
 import org.chivqsss.web.dto.AdminDtos.RestoreResponse;
@@ -38,6 +42,7 @@ import java.io.IOException;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * API адміністрування: резервне копіювання БД, експорт та імпорт даних і налаштувань.
@@ -53,15 +58,17 @@ public class AdminController {
     private final AggregateService aggregateService;
     private final BusinessSettingsService businessSettingsService;
     private final RetentionService retentionService;
+    private final CertificateService certificateService;
 
     public AdminController(BackupService backupService, AdminExchangeService exchangeService,
                            AggregateService aggregateService, BusinessSettingsService businessSettingsService,
-                           RetentionService retentionService) {
+                           RetentionService retentionService, CertificateService certificateService) {
         this.backupService = backupService;
         this.exchangeService = exchangeService;
         this.aggregateService = aggregateService;
         this.businessSettingsService = businessSettingsService;
         this.retentionService = retentionService;
+        this.certificateService = certificateService;
     }
 
     @PostMapping("/backups")
@@ -149,5 +156,25 @@ public class AdminController {
     @Operation(summary = "Виконати політику зберігання персональних даних (аудит, вимкнені користувачі)")
     public RetentionResult runRetention() {
         return retentionService.run();
+    }
+
+    @GetMapping("/certificates")
+    @Operation(summary = "Перелік сертифікатів замовника")
+    public List<CertificateResponse> listCertificates() {
+        return certificateService.list();
+    }
+
+    @PostMapping("/certificates")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "Додати сертифікат (TLS / DEVICE / JWT)")
+    public CertificateResponse createCertificate(@Valid @RequestBody CertificateRequest request) {
+        return certificateService.create(request);
+    }
+
+    @DeleteMapping("/certificates/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Відкликати сертифікат")
+    public void revokeCertificate(@PathVariable UUID id) {
+        certificateService.revoke(id);
     }
 }

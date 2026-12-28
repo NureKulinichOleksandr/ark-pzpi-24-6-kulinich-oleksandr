@@ -2,11 +2,13 @@ package org.chivqsss.service;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.chivqsss.domains.Criticality;
 import org.chivqsss.domains.Post;
+import org.chivqsss.domains.Role;
 import org.chivqsss.domains.PostStatus;
 import org.chivqsss.domains.Site;
 import org.chivqsss.domains.TelemetryMeasurement;
@@ -32,6 +34,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Рушій правил: виявляє відмови постів за телеметрією та створює автоматичні заявки
@@ -53,17 +56,22 @@ public class RulesEngine {
     private final TicketRepository ticketRepository;
     private final AuditService auditService;
     private final BusinessSettingsService settingsService;
+    private final RulesTicketWriter ticketWriter;
+    private final NotificationService notificationService;
 
     public RulesEngine(PostRepository postRepository, SiteRepository siteRepository,
                        ThresholdProfileRepository thresholdProfileRepository,
                        TicketRepository ticketRepository, AuditService auditService,
-                       BusinessSettingsService settingsService) {
+                       BusinessSettingsService settingsService, RulesTicketWriter ticketWriter,
+                       NotificationService notificationService) {
         this.postRepository = postRepository;
         this.siteRepository = siteRepository;
         this.thresholdProfileRepository = thresholdProfileRepository;
         this.ticketRepository = ticketRepository;
         this.auditService = auditService;
         this.settingsService = settingsService;
+        this.ticketWriter = ticketWriter;
+        this.notificationService = notificationService;
     }
 
     /**
@@ -89,7 +97,6 @@ public class RulesEngine {
 
         // Беремо перше порушення кожного типу в пакеті
         // TODO: перевіряти і temp_min_c, коли з'явиться відповідний тип заявки
-        // TODO: для повторних подій не повертати наявну заявку, а оновлювати її
         Map<TicketType, TelemetryMeasurement> violations = new EnumMap<>(TicketType.class);
         for (TelemetryMeasurement measurement : measurements) {
             if (measurement.getTemperatureC() != null
@@ -130,16 +137,19 @@ public class RulesEngine {
     public void checkOfflinePosts() {
         Instant now = Instant.now();
         Map<UUID, RuleSettings> settingsByTenant = new HashMap<>();
-        // TODO: прибрати N+1 (профіль і об'єкт тягнуться в циклі)
+        Map<UUID, ThresholdProfile> profilesById = thresholdProfileRepository.findAll().stream()
+                .collect(Collectors.toMap(ThresholdProfile::getId, profile -> profile));
+        Map<UUID, Site> sitesById = siteRepository.findAll().stream()
+                .collect(Collectors.toMap(Site::getId, site -> site));
         for (Post post : postRepository.findAllByStatus(PostStatus.ACTIVE)) {
             if (post.getThresholdProfileId() == null) {
                 continue;
             }
-            Optional<ThresholdProfile> profileOpt = thresholdProfileRepository.findById(post.getThresholdProfileId());
-            if (profileOpt.isEmpty()) {
+            ThresholdProfile profile = profilesById.get(post.getThresholdProfileId());
+            if (profile == null) {
                 continue;
             }
-            int offlineMinutes = profileOpt.get().getOfflineMinutes();
+            int offlineMinutes = profile.getOfflineMinutes();
             // Якщо пост жодного разу не виходив на зв'язок, точкою відліку вважаємо дату встановлення
             Instant lastActivity = post.getLastSeenAt() != null ? post.getLastSeenAt() : post.getInstalledAt();
             if (lastActivity == null) {
@@ -149,7 +159,7 @@ public class RulesEngine {
             if (offlineSince.isAfter(now)) {
                 continue;
             }
-            Site site = siteRepository.findById(post.getSiteId()).orElse(null);
+            Site site = sitesById.get(post.getSiteId());
             String description = "Пост " + post.getSerialNumber() + ": немає телеметрії з " + lastActivity
                     + " (порог " + offlineMinutes + " хв)";
             RuleSettings settings = settingsByTenant.computeIfAbsent(post.getTenantId(), settingsService::forTenant);
@@ -160,12 +170,12 @@ public class RulesEngine {
 
     private Ticket ensureOpenTicket(Post post, Site site, TicketType type, String title,
                                     String description, Instant now, RuleSettings settings) {
-        // Дедуплікація: відкрита заявка (пост, тип) вже є то повертаємо її, нову не створюємо
+        // Дедуплікація: відкрита заявка (пост, тип) вже є — зливаємо подію в неї, нову не створюємо
         Optional<Ticket> existing = ticketRepository
                 .findFirstByTenantIdAndPostIdAndTypeAndStatusNotInOrderByCreatedAtDesc(
                         post.getTenantId(), post.getId(), type, CLOSED_STATUSES);
         if (existing.isPresent()) {
-            return existing.get();
+            return mergeIntoExisting(existing.get(), description, now);
         }
         Criticality criticality = site != null ? site.getCriticality() : Criticality.MEDIUM;
         TicketPriority priority = BusinessSettingsService.priorityFor(settings, criticality, type);
@@ -185,11 +195,34 @@ public class RulesEngine {
         ticket.setDueAt(now.plus(responseMinutes, ChronoUnit.MINUTES));
         ticket.setCreatedAt(now);
         ticket.setUpdatedAt(now);
-        Ticket saved = ticketRepository.save(ticket);
+        Ticket saved;
+        try {
+            // окрема транзакція: порушення unique-індексу не зриває зовнішню транзакцію
+            saved = ticketWriter.create(ticket);
+        } catch (DataIntegrityViolationException ex) {
+            Ticket concurrent = ticketRepository
+                    .findFirstByTenantIdAndPostIdAndTypeAndStatusNotInOrderByCreatedAtDesc(
+                            post.getTenantId(), post.getId(), type, CLOSED_STATUSES)
+                    .orElseThrow(() -> ex);
+            return mergeIntoExisting(concurrent, description, now);
+        }
         auditService.logForTenant(post.getTenantId(), "CREATE", "TICKET", saved.getId(),
                 "{\"source\":\"rules\",\"type\":\"" + type + "\"}");
+        notificationService.notifyRole(post.getTenantId(), Role.DISPATCHER, "TICKET_CREATED",
+                "Автоматична заявка: " + saved.getTitle(), description, "TICKET", saved.getId());
+        notificationService.notifyRole(post.getTenantId(), Role.ADMIN, "TICKET_CREATED",
+                "Автоматична заявка: " + saved.getTitle(), description, "TICKET", saved.getId());
         log.info("Створено автоматичну заявку {} ({}) для поста {}", saved.getId(), type, post.getSerialNumber());
         return saved;
+    }
+
+    private Ticket mergeIntoExisting(Ticket existing, String description, Instant now) {
+        if (description != null && !description.equals(existing.getDescription())) {
+            existing.setDescription(description);
+            existing.setUpdatedAt(now);
+            ticketRepository.save(existing);
+        }
+        return existing;
     }
 
     private static String title(Post post, TicketType type) {
